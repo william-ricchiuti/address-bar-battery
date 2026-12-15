@@ -10,16 +10,16 @@ Address Bar Battery
 
 ## Summary (250 characters max)
 
-Ambient battery gauge for Firefox: quiet while healthy, unmistakable when low, with optional notifications for full screen. Needs a small helper script, because Firefox can't read the battery itself.
+Battery indicator for Firefox: your address bar tints with your charge, unmistakable when low, with optional notifications for full screen. Needs a small helper script, because Firefox can't read the battery itself.
 
 ## Description
 
 When Firefox is full screen and the Mac menu bar is gone, Address Bar Battery keeps charge visible in the browser chrome and can warn you before the battery runs out.
 
-- **Ambient by default for new installs.** Neutral chrome while healthy, a ten-cell meter line along the top edge, and colour that enters as risk rises. Existing users keep their current style until they choose another.
+- **Address bar by default for new installs.** Neutral chrome, an address field that tints with your charge, and the exact percentage on the toolbar button. Existing users keep their current style until they choose another.
 - **Louder as it drains.** Colour shifts from green through amber to red, spreading to the active tab and toolbar when low. A low battery stays urgent even if plugged in or charging slowly.
 - **Full-screen warnings.** Optional notifications at 20% and 10%, or critical only. Firefox asks for notification permission only if you turn them on.
-- **Gauge style if you want it loud.** The older vivid tab-strip fill remains available, along with Quiet and Alert only.
+- **Gauge style if you want it loud.** The older vivid tab-strip fill remains available, and so does Alert only, which stays neutral until the battery is low.
 - **Light and dark.** Pick one, or let it follow the system setting, on any operating system.
 - **Vertical tabs and right-to-left.** With vertical tabs the gauge sits in the top bar; in right-to-left Firefox it fills from the right.
 - **Pause any time.** One switch hands the browser theme back to you while the button keeps showing the battery.

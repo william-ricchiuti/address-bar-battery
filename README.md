@@ -1,6 +1,6 @@
 # Address Bar Battery
 
-An ambient battery gauge for Firefox. Fresh installs start in Ambient style: neutral chrome while healthy, a ten-cell meter line along the top edge, and colour that enters as the battery gets low. Gauge style keeps the older vivid tab-strip fill. Optional threshold notifications cover full-screen Firefox, where the tab strip and toolbar are hidden.
+A battery indicator for Firefox. Fresh installs start in the Address bar style: the browser chrome stays neutral, the address field tints with your charge, and the toolbar button shows the exact percentage. Gauge style keeps the older vivid tab-strip fill; Alert only stays neutral until the battery is low. Optional threshold notifications cover full-screen Firefox, where the tab strip and toolbar are hidden.
 
 ![Address Bar Battery at 20%](docs/screenshots/1.9/2-low-dark.png)
 
@@ -44,7 +44,7 @@ Click the battery button in the toolbar to see the percentage, time remaining an
 | Colours | **Green to red**, or **Colour-blind safe** (neutral to orange). Charging is blue in both. |
 | Appearance | Follow the system's light/dark mode, or force one. Following the system works on every OS and switches as soon as the system does (on Firefox 140 ESR, within a minute). |
 | Tint strength | How strongly the battery colour tints the browser. |
-| Style | **Ambient** is quiet while healthy and louder as risk rises. **Gauge** is the older vivid style: colour at every level and a solid battery-coloured active tab. **Quiet** stays close to neutral while healthy. **Alert only** stays quiet until low, then takes over. Existing users keep their current style until they choose another. |
+| Style | **Address bar** (default for new installs) keeps the chrome neutral and tints the address field with your charge. **Gauge** is the older vivid style: the tab strip fills to the level, colour at every level and a solid battery-coloured active tab. **Alert only** stays neutral until low, then takes over. Existing users keep their current style; anyone on the retired Quiet style moves to Alert only, its closest match. |
 | Fill the tab strip to the battery level | The gauge: the strip fills to your charge level with a bright leading edge, and a thin ten-cell meter line runs along the top edge, where it stays visible even when the fill is short. Turn off for an even tint across the whole strip. |
 | Flash when the battery drops to 20% and 10% | A one-second brighter flash of the tab strip and toolbar. Also off when the system's "reduce motion" setting is on. |
 | Full-screen notifications | Off by default. **Critical** warns at 10% or 30 minutes left. **20% + 10%** also warns at 20% or 60 minutes left. Firefox asks for the optional notifications permission only when you turn this on. |
@@ -61,7 +61,7 @@ To see every colour state without waiting for your battery to drain, open `previ
 
 ## Optional: full-screen meter experiment
 
-On macOS native full screen with default settings, Firefox keeps the tab strip and toolbar visible while the menu bar is hidden, so Ambient is already on screen. Chrome disappears in HTML/video full screen, or when Hide Toolbars/autohide is enabled. Notifications cover those hidden-chrome cases. For autohide users, `userChrome/battery-fullscreen.css` is an experimental stylesheet scoped to Firefox's collapsed-toolbox state; it keeps only the top 6px meter line visible and reveals full chrome on hover. It does not cover HTML/video full screen, and it needs checking on a real MacBook before it can be recommended. Manual install only for now: copy it into `<profile>/chrome/` and add `@import "battery-fullscreen.css";` to `chrome/userChrome.css`.
+On macOS native full screen with default settings, Firefox keeps the tab strip and toolbar visible while the menu bar is hidden, so the battery theme is already on screen. Chrome disappears in HTML/video full screen, or when Hide Toolbars/autohide is enabled. Notifications cover those hidden-chrome cases. For autohide users, `userChrome/battery-fullscreen.css` is an experimental stylesheet scoped to Firefox's collapsed-toolbox state; it keeps only the top 6px meter line visible and reveals full chrome on hover. It does not cover HTML/video full screen, and it needs checking on a real MacBook before it can be recommended. Manual install only for now: copy it into `<profile>/chrome/` and add `@import "battery-fullscreen.css";` to `chrome/userChrome.css`.
 
 ## Optional: outlined tabs (macOS and Linux)
 
