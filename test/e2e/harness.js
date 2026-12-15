@@ -181,8 +181,10 @@ async function launch(opts = {}) {
     },
 
     // --- extension ----------------------------------------------------------
-    async install() {
-      const res = await client.send("Addon:Install", { path: EXTENSION_DIR, temporary: true });
+    // dir: another build of the extension (same ID), e.g. an older release
+    // for update-path checks. Installing over an installed copy is an update.
+    async install(dir = EXTENSION_DIR) {
+      const res = await client.send("Addon:Install", { path: dir, temporary: true });
       b.uuid = await b.chrome(
         `return WebExtensionPolicy.getByID(arguments[0]).mozExtensionHostname;`, [ADDON_ID]);
       return res;
