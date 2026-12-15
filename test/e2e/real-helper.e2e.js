@@ -14,7 +14,7 @@ const C = require("../../extension/theme-colors.js");
 const platform = process.platform === "darwin" ? "mac" : process.platform === "linux" ? "linux" : null;
 const skip = !findFirefox() ? "no Firefox found (set FIREFOX_BIN)" : !platform ? "no shell helper for this OS" : false;
 const rgb = (c) => C.css(c);
-const frameFor = (state) => rgb(C.buildTheme({ dark: true, ...state }, {}).raw.frame);
+const frameFor = (state) => rgb(C.buildTheme({ dark: true, ...state }, { style: "ambient" }).raw.frame);
 
 // Returns { env, set(percentage, plugged) } for a fake battery.
 function fakeBattery() {

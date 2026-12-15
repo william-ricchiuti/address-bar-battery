@@ -1,4 +1,4 @@
-/* Battery Theme popup. Surface colours come from the same model as the
+/* Address Bar Battery popup. Surface colours come from the same model as the
    browser chrome (set as custom properties by popup.js); the values here are
    the fallback used before the first reading. */
 :root {
@@ -79,3 +79,6 @@ legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 12px; }
 .check input { margin: 0; accent-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+
+.segmented-4 { grid-template-columns: 1fr 1fr; }
+.hint { margin: 6px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }

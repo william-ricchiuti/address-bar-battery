@@ -1,0 +1,28 @@
+/* Battery Gauge full-screen meter companion (prototype).
+ *
+ * Only act when Firefox has actually collapsed the nav toolbox.
+ * On macOS native full screen with default settings, the tab strip and
+ * toolbar stay visible while the menu bar is hidden, so
+ * fullscreenNavToolboxHidden is absent and this file does nothing. That is
+ * the main MacBook case: Ambient theme/meter are already on screen.
+ *
+ * When Hide Toolbars/autohide collapses chrome, keep only the top 6px of
+ * the toolbox visible: the generated meter line. Hover or keyboard focus
+ * reveals the full toolbox. DOM/video full screen is excluded; notifications
+ * carry the alert there instead of resurrecting browser chrome over video.
+ */
+:root[fullscreenNavToolboxHidden]:not([inDOMFullscreen]) #navigator-toolbox {
+  height: 6px !important;
+  min-height: 6px !important;
+  max-height: 6px !important;
+  overflow: hidden !important;
+  margin-top: 0 !important;
+  visibility: visible !important;
+}
+
+:root[fullscreenNavToolboxHidden]:not([inDOMFullscreen]) #navigator-toolbox:hover,
+:root[fullscreenNavToolboxHidden]:not([inDOMFullscreen]) #navigator-toolbox:focus-within {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}

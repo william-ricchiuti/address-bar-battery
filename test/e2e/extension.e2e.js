@@ -10,7 +10,7 @@ const { launch, findFirefox, sleep } = require("./harness.js");
 const C = require("../../extension/theme-colors.js");
 
 const skip = findFirefox() ? false : "no Firefox found (set FIREFOX_BIN)";
-const expected = (state, settings) => C.buildTheme({ dark: true, ...state }, settings || {});
+const expected = (state, settings) => C.buildTheme({ dark: true, ...state }, { style: "ambient", ...(settings || {}) }); // fresh installs seed Ambient
 const rgb = (c) => C.css(c);
 
 async function withBrowser(opts, fn) {
@@ -357,7 +357,7 @@ test("the gauge as actually drawn: fill, cover and meter line, in dark, light an
     for (const dark of [true, false]) {
       await b.setPref("ui.systemUsesDarkTheme", dark ? 1 : 0);
       const s = b.setState({ percentage: 40, dark });
-      const want = C.buildTheme(s, {});
+      const want = C.buildTheme(s, { style: "ambient" });
       await b.waitForTheme((t) => t.frame === rgb(want.raw.frame) && t.gauge && t.gauge.variant === (dark ? "" : "l"), `40% ${dark ? "dark" : "light"}`);
       await sleep(600);
       const [fill, cover, lit, faint, justInside, justOutside] =

@@ -1,5 +1,5 @@
 // Checks on what gets shipped to the store, against the promises in the
-// listing: only the four permissions, no network access, no remote or
+// listing: four required permissions plus optional notifications, no network access, no remote or
 // generated code, no third-party libraries, IDs unchanged. Run with: npm test
 const test = require("node:test");
 const assert = require("node:assert");
@@ -19,7 +19,7 @@ test("manifest: IDs, permissions and data collection are exactly what the listin
   assert.strictEqual(manifest.browser_specific_settings.gecko.id, "battery-theme@willy.dev");
   assert.deepStrictEqual([...manifest.permissions].sort(), ["alarms", "nativeMessaging", "storage", "theme"]);
   assert.strictEqual(manifest.host_permissions, undefined);
-  assert.strictEqual(manifest.optional_permissions, undefined);
+  assert.deepStrictEqual(manifest.optional_permissions, ["notifications"]);
   assert.strictEqual(manifest.content_scripts, undefined);
   assert.deepStrictEqual(manifest.browser_specific_settings.gecko.data_collection_permissions, { required: ["none"] });
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Battery Theme</title>
+<title>Address Bar Battery</title>
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -35,6 +35,7 @@
       <input type="checkbox" name="enabled">
       <span>Tint Firefox with the battery colour</span>
     </label>
+    <p class="hint">Address Bar Battery replaces your Firefox theme while this is on. Turn it off to use another theme.</p>
 
     <fieldset>
       <legend>Colours</legend>
@@ -64,10 +65,14 @@
 
     <fieldset>
       <legend>Style</legend>
-      <div class="segmented">
-        <label><input type="radio" name="style" value="vivid"><span>Vivid</span></label>
-        <label><input type="radio" name="style" value="subtle"><span>Quiet until low</span></label>
+      <div class="segmented segmented-4">
+        <label><input type="radio" name="style" value="tank"><span>Address bar</span></label>
+        <label><input type="radio" name="style" value="ambient"><span>Ambient</span></label>
+        <label><input type="radio" name="style" value="vivid"><span>Gauge</span></label>
+        <label><input type="radio" name="style" value="subtle"><span>Quiet</span></label>
+        <label><input type="radio" name="style" value="alert"><span>Alert only</span></label>
       </div>
+      <p class="hint">Address bar turns the address field into the battery. Ambient is quiet while healthy and louder as risk rises.</p>
     </fieldset>
 
     <label class="check">
@@ -79,6 +84,17 @@
       <input type="checkbox" name="motion">
       <span>Flash when the battery drops to 20% and 10%</span>
     </label>
+
+    <fieldset>
+      <legend>Full-screen notifications</legend>
+      <div class="segmented segmented-4">
+        <label><input type="radio" name="notify" value="off"><span>Off</span></label>
+        <label><input type="radio" name="notify" value="critical"><span>Critical</span></label>
+        <label><input type="radio" name="notify" value="thresholds"><span>20% + 10%</span></label>
+      </div>
+      <p class="hint" id="notifyHint">Optional. Warns when Firefox chrome is hidden in full screen.</p>
+      <button id="testNotification" type="button" hidden>Send test notification</button>
+    </fieldset>
 
     <label class="check">
       <input type="checkbox" name="badge">

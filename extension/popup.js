@@ -1,4 +1,4 @@
-// Battery Theme — popup.
+// Address Bar Battery — popup.
 //
 // Reads the current view from storage.session (published by the background
 // page) and the settings from storage.local, and follows both live. Changing
@@ -63,6 +63,7 @@ function draw() {
   form.elements.gauge.checked = settings.gauge;
   form.elements.style.value = settings.style;
   form.elements.motion.checked = settings.motion;
+  form.elements.notify.value = settings.notify;
 
   if (view && view.kind === "battery") {
     const { state } = view;
@@ -83,7 +84,7 @@ function draw() {
   if (view && view.kind === "no-battery") {
     showNotice(
       "No battery found",
-      "This computer doesn't report a battery, so Battery Theme leaves your Firefox theme alone."
+      "This computer doesn't report a battery, so Address Bar Battery leaves your Firefox theme alone."
     );
   } else if (view && (view.kind === "no-host" || view.kind === "old-helper")) {
     const help = Help.forPlatform(platform);
@@ -94,7 +95,7 @@ function draw() {
         ? "Still not connected"
         : "One more step: install the helper";
     const body = old
-      ? `This version of Battery Theme needs a newer helper script. ${help.how}`
+      ? `This version of Address Bar Battery needs a newer helper script. ${help.how}`
       : `${Help.why} ${help.how}`;
     showNotice(title, body, { command: help.command, retry: true, link: true });
   } else {
@@ -112,12 +113,26 @@ function saveSettings() {
     gauge: form.elements.gauge.checked,
     style: form.elements.style.value,
     motion: form.elements.motion.checked,
+    notify: form.elements.notify.value,
   });
   browser.storage.local.set({ settings });
   draw();
 }
 
-form.addEventListener("change", saveSettings);
+form.addEventListener("change", async (event) => {
+  if (event.target.name === "notify" && form.elements.notify.value !== "off") {
+    let granted = false;
+    try {
+      granted = await browser.permissions.request({ permissions: ["notifications"] });
+    } catch (err) {}
+    if (!granted) {
+      form.elements.notify.value = "off";
+      $("notifyHint").textContent = "Notifications need permission. Theme and flash still work.";
+    }
+  }
+  saveSettings();
+  browser.runtime.sendMessage({ type: "wake" }).catch(() => {});
+});
 $("intensity").addEventListener("input", saveSettings);
 $("retry").addEventListener("click", () => {
   showNotice("Connecting…", "Trying the battery helper again.");
@@ -132,6 +147,25 @@ $("retry").addEventListener("click", () => {
   }, 2500);
 });
 
+async function refreshNotifyPermission() {
+  let granted = false;
+  try { granted = await browser.permissions.contains({ permissions: ["notifications"] }); } catch (err) {}
+  $("testNotification").hidden = !granted;
+  if (settings.notify !== "off" && !granted) {
+    $("notifyHint").textContent = "Notifications need permission. Choose Critical or 20% + 10% to grant it.";
+  }
+}
+$("testNotification").addEventListener("click", async () => {
+  try {
+    await browser.notifications.create("battery-gauge-test", {
+      type: "basic",
+      iconUrl: browser.runtime.getURL("icons/icon.svg"),
+      title: "Address Bar Battery test",
+      message: "Full-screen low-battery notifications are working.",
+    });
+  } catch (err) {}
+});
+
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === "session" && changes.view) {
     view = changes.view.newValue || null;
@@ -140,6 +174,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   else if (area === "local" && changes.settings) settings = Colors.normalizeSettings(changes.settings.newValue);
   else return;
   draw();
+  refreshNotifyPermission();
 });
 
 Promise.all([browser.storage.session.get("view"), browser.storage.local.get("settings")]).then(
@@ -147,6 +182,7 @@ Promise.all([browser.storage.session.get("view"), browser.storage.local.get("set
     view = session.view || null;
     settings = Colors.normalizeSettings(local.settings);
     draw();
+    refreshNotifyPermission();
   }
 );
 

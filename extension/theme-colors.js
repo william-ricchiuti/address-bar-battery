@@ -1,18 +1,18 @@
-// Battery Theme — colour model (pure functions, no browser APIs).
+// Address Bar Battery — colour model (pure functions, no browser APIs).
 //
 // Loaded by the background page (as globalThis.BatteryColors) and by the
 // Node tests / preview page, so everything here must stay side-effect free.
 //
 // Design rules:
-//   1. Two styles. "vivid" (default) shows the battery colour at every
-//      level: a coloured gauge in the tab strip and a solid battery-coloured
-//      active tab. "subtle" stays close to neutral above ~50% and only shows
-//      the colour on thin elements until the battery gets low.
+//   1. Ambient is the default: neutral chrome while healthy, a stable meter
+//      always present, and colour that enters only as risk rises. Vivid is
+//      the old gauge-first style. Alert only stays quiet until low.
 //   2. Escalate with urgency. As the battery drops, BOTH the hue and the
 //      amount of tinted surface grow, so 15% is unmistakable even if you
-//      cannot tell red from green.
-//   3. Charging has its own hue (blue), so "plugged in" never looks like
-//      "full".
+//      cannot tell red from green. Time remaining and Low Power Mode can
+//      raise urgency; a low battery stays urgent even on AC.
+//   3. Charging has its own hue (blue) once the level is safe. Below 30%
+//      the urgent battery colour wins, so "plugged in" never masks "low".
 //   4. Colours are defined and blended in OKLCH/OKLab so mid-tones stay clean
 //      (no muddy olive between green and red).
 //   5. Text colours are chosen by measured WCAG contrast, never by guess.
@@ -33,8 +33,9 @@
     badge: false,        // show the percentage as a badge on the toolbar button
     enabled: true,       // false = leave the browser theme alone (button and popup keep working)
     gauge: true,         // fill the tab strip only up to the battery level
-    style: "vivid",      // "vivid" (colour at every level) | "subtle" (near-neutral while healthy)
+    style: "vivid",      // existing-user default; fresh installs are seeded to "ambient" by background.js
     motion: true,        // flash the chrome once when the battery drops through 20% / 10%
+    notify: "off",       // "off" | "critical" | "thresholds" (optional notifications permission)
   };
 
   // Accent stops per palette: [percentage, L, C, h] in OKLCH, tuned for dark
@@ -222,8 +223,9 @@
     out.badge = out.badge === true;
     out.enabled = out.enabled !== false;
     out.gauge = out.gauge !== false;
-    if (!["vivid", "subtle"].includes(out.style)) out.style = DEFAULT_SETTINGS.style;
+    if (!["tank", "ambient", "vivid", "subtle", "alert"].includes(out.style)) out.style = DEFAULT_SETTINGS.style;
     out.motion = out.motion !== false;
+    out.notify = ["off", "critical", "thresholds"].includes(out.notify) ? out.notify : "off";
     return out;
   }
 
@@ -240,10 +242,28 @@
     return state.dark !== false; // unknown -> dark
   }
 
-  // 0 while healthy (>= 50%) or plugged in, rising smoothly to 1 at <= 10%.
-  function urgency(state) {
-    if (powerKind(state) !== "battery") return 0;
-    return smoothstep((50 - state.percentage) / 40);
+  // 0 while healthy, rising smoothly to 1 at <= 10% on battery. A low
+  // battery remains urgent on AC or while charging, because a weak charger,
+  // charge limit, or net drain can still leave the user in trouble. Short
+  // time remaining and Low Power Mode raise urgency earlier.
+  function urgency(state, rawSettings) {
+    const settings = normalizeSettings(rawSettings);
+    const ambientLike = settings.style === "tank" || settings.style === "ambient" || settings.style === "alert";
+    if (!ambientLike) {
+      if (powerKind(state) !== "battery") return 0;
+      return smoothstep((50 - state.percentage) / 40);
+    }
+    if (state.charged) return 0;
+    const kind = powerKind(state);
+    let u = kind === "battery"
+      ? smoothstep((50 - state.percentage) / 40)
+      : 0.85 * smoothstep((30 - state.percentage) / 20);
+    if (kind === "battery" && typeof state.minutes_remaining === "number") {
+      if (state.minutes_remaining <= 30) u = Math.max(u, 0.85);
+      else if (state.minutes_remaining <= 60) u = Math.max(u, 0.65);
+    }
+    if (state.low_power && kind === "battery") u = Math.min(1, u + 0.15);
+    return u;
   }
 
   function interpolateStops(stops, p) {
@@ -259,17 +279,26 @@
   }
 
   // The vivid battery colour as [L, C, h].
-  function accentLch(state, settings) {
+  function accentLch(state, rawSettings) {
+    const settings = normalizeSettings(rawSettings);
     const palette = PALETTES[settings.palette];
     const kind = powerKind(state);
-    if (kind === "charging") return palette.charging.slice();
-    // Plugged in but not charging (full, or held at 80%): show "healthy".
-    return interpolateStops(palette.battery, kind === "ac" ? 100 : state.percentage);
+    const ambientLike = settings.style === "tank" || settings.style === "ambient" || settings.style === "alert";
+    if (!ambientLike) {
+      if (kind === "charging") return palette.charging.slice();
+      return interpolateStops(palette.battery, kind === "ac" ? 100 : state.percentage);
+    }
+    if (state.charged) return interpolateStops(palette.battery, 100);
+    if (kind === "charging" && state.percentage >= 30) return palette.charging.slice();
+    // Ambient/alert: plugged in but not charging, or charging from low,
+    // shows the actual level colour. Held 80% is calm; held 5% is red.
+    return interpolateStops(palette.battery, state.percentage);
   }
 
   // Vivid accent as sRGB. On light chrome it is darkened so thin lines and
   // borders stay visible against white.
-  function accentRgb(state, settings) {
+  function accentRgb(state, rawSettings) {
+    const settings = normalizeSettings(rawSettings);
     const [L, C, h] = accentLch(state, settings);
     return isDark(state, settings) ? oklchToRgb(L, C, h) : oklchToRgb(L * 0.78, C * 1.05, h);
   }
@@ -312,11 +341,11 @@
   const GAUGE_GLOW_PX = 26;   // brightening toward the leading edge
   const GAUGE_EDGE_PX = 2;    // the leading edge itself
   const GAUGE_CELLS = 10;     // the meter line is cut into battery cells
-  const GAUGE_LINE_PX = 3;    // meter line along the top edge of the window
+  const GAUGE_LINE_PX = 8;    // coloured depletion rail along the top edge
   const GAUGE_GAP = 0.16;     // gap between cells, in percent of the window width (2px at 1250px)
   // Part of every file name. Firefox keeps theme images cached across an
   // extension update, so bump this whenever gaugeSvg changes what it draws.
-  const GAUGE_REV = "r6";
+  const GAUGE_REV = "r8";
   const PULSE_AT = [20, 10];  // flash once when the battery drops through these
 
   const quantize = (percentage) =>
@@ -328,47 +357,74 @@
     return out;
   }
 
-  // One file per level serves dark, light and right-to-left: the fragment
-  // after the file name picks the variant (see the <style> in gaugeSvg), so
-  // the package carries 51 small images instead of 204.
-  function gaugeFile(dark, level, rtl) {
-    const variant = dark ? (rtl ? "#r" : "") : rtl ? "#lr" : "#l";
-    return `gauge/${GAUGE_REV}-${level}.svg${variant}`;
+  // One file per level serves dark/light, right-to-left, palette, and
+  // charging variants: the fragment after the file name picks the variant
+  // (see gaugeStyle below), so the package carries 51 small images instead
+  // of hundreds. Fragment letters: l=light, r=rtl, v=colour-blind palette,
+  // h=charging.
+  function gaugeFile(dark, level, rtl, opts) {
+    const o = opts || {};
+    let variant = "";
+    if (!dark) variant += "l";
+    if (rtl) variant += "r";
+    if (o.palette === "cvd") variant += "v";
+    if (o.charging) variant += "h";
+    return `gauge/${GAUGE_REV}-${level}.svg${variant ? "#" + variant : ""}`;
   }
 
-  // Two parts:
-  //   1. The fill: the strip is tinted by the theme's frame colour, and this
-  //      image covers everything past the charge level with the neutral
-  //      strip colour. A glow and a bright edge mark where the level is.
-  //   2. The meter line: a thin line along the very top edge, cut into ten
-  //      cells, bright up to the level and faint beyond it. Tabs never reach
-  //      the top few pixels, so the level stays readable when the fill is
-  //      short enough to hide behind the active tab.
-  // Nothing is drawn through the tab labels (the old full-height cell
-  // dividers were).
-  // The images are static on purpose: Firefox 160 does not run SVG
-  // animations in theme images (tried a charging sweep; it froze).
+  // The rail is the primary readout, so it carries the state colour itself:
+  // discrete bands (healthy/watch/low/critical), blue while charging at a
+  // safe level, and the actual level colour while held or charging from low.
+  // A white/grey rail read as window decoration in prototype testing.
+  function railColour(level, dark, palette, charging) {
+    if (charging && level >= 30) return dark ? "#4da3ff" : "#0060df";
+    const band = level > 50 ? 0 : level > 20 ? 1 : level > 10 ? 2 : 3;
+    const classic = dark
+      ? ["#2fd673", "#ffb02e", "#ff7a29", "#ff4545"]
+      : ["#128a43", "#b96a00", "#d35400", "#c81e1e"];
+    const cvd = dark
+      ? ["#cfc8b8", "#ffb02e", "#ff7a29", "#ff5a36"]
+      : ["#6b6252", "#b96a00", "#d35400", "#c2410c"];
+    return (palette === "cvd" ? cvd : classic)[band];
+  }
+
   const GAUGE_INK = {
-    // e: empty strip colour, i: ink, g: glow, d: leading edge, l: lit line, t: faint line (opacities)
-    dark: { i: "#fff", g: 0.2, d: 0.6, l: 0.85, t: 0.14 },
-    light: { i: "#000", g: 0.12, d: 0.4, l: 0.6, t: 0.14 },
+    // e: empty strip colour, i: ink, g: glow, d: leading edge (opacities)
+    dark: { i: "#fff", g: 0.2, d: 0.6, track: "#ffffff", trackOpacity: 0.3, cap: "#ffffff" },
+    light: { i: "#000", g: 0.12, d: 0.4, track: "#000000", trackOpacity: 0.24, cap: "#111111" },
   };
-  const gaugeVars = (mode) => {
+  function gaugeVars(level, dark, palette, charging) {
+    const mode = dark ? "dark" : "light";
     const v = GAUGE_INK[mode];
-    return `--e:${css(BASES[mode].frame).replace(/ /g, "")};--i:${v.i};--g:${v.g};--d:${v.d};--l:${v.l};--t:${v.t}`;
-  };
-  // Dark is the default; "#l" switches the variables to light, "#r" mirrors
-  // the drawing, "#lr" does both. (A URL can only name one target.)
-  const GAUGE_STYLE =
-    `<style>#m{${gaugeVars("dark")};transform-origin:50% 50%}` +
-    `#l:target~#m,#lr:target~#m{${gaugeVars("light")}}` +
-    `#r:target~#m,#lr:target~#m{transform:scaleX(-1)}` +
-    `.e{fill:var(--e)}.d{fill:var(--i);fill-opacity:var(--d)}stop{stop-color:var(--i)}` +
-    `line{stroke:var(--i);stroke-width:${GAUGE_LINE_PX}}</style>`;
+    return `--e:${css(BASES[mode].frame).replace(/ /g, "")};--i:${v.i};--g:${v.g};--d:${v.d}` +
+      `;--rail:${railColour(level, dark, palette, charging)};--track:${v.track};--to:${v.trackOpacity};--cap:${v.cap}`;
+  }
+  function gaugeStyle(level) {
+    let style = `<style>#m{${gaugeVars(level, true, "classic", false)};transform-origin:50% 50%}`;
+    // Every non-default combination of l/r/v/h gets a target id.
+    for (const light of [false, true]) for (const rtl of [false, true])
+      for (const cvd of [false, true]) for (const charging of [false, true]) {
+        const id = `${light ? "l" : ""}${rtl ? "r" : ""}${cvd ? "v" : ""}${charging ? "h" : ""}`;
+        if (!id) continue;
+        style += `#${id}:target~#m{${gaugeVars(level, !light, cvd ? "cvd" : "classic", charging)}${rtl ? ";transform:scaleX(-1)" : ""}}`;
+      }
+    style += `.e{fill:var(--e)}.d{fill:var(--i);fill-opacity:var(--d)}stop{stop-color:var(--i)}` +
+      `.track{stroke:var(--track);stroke-opacity:var(--to);stroke-width:${GAUGE_LINE_PX}}` +
+      `.rail{stroke:var(--rail);stroke-width:${GAUGE_LINE_PX}}` +
+      `.cap{fill:var(--cap)}</style>`;
+    return style;
+  }
+  const GAUGE_VARIANT_IDS = [];
+  for (const light of [false, true]) for (const rtl of [false, true])
+    for (const cvd of [false, true]) for (const charging of [false, true]) {
+      const id = `${light ? "l" : ""}${rtl ? "r" : ""}${cvd ? "v" : ""}${charging ? "h" : ""}`;
+      if (id) GAUGE_VARIANT_IDS.push(id);
+    }
 
   function gaugeSvg(level) {
+    const targets = GAUGE_VARIANT_IDS.map((id) => `<g id="${id}"/>`).join("");
     let out =
-      `<svg xmlns="http://www.w3.org/2000/svg">${GAUGE_STYLE}<g id="l"/><g id="r"/><g id="lr"/><g id="m">` +
+      `<svg xmlns="http://www.w3.org/2000/svg">${gaugeStyle(level)}${targets}<g id="m">` +
       `<linearGradient id="g"><stop offset="0" stop-opacity="0"/><stop offset="1" style="stop-opacity:var(--g)"/></linearGradient>` +
       `<svg x="${level}%" overflow="visible">`;
     if (level > 0) {
@@ -377,20 +433,16 @@
         `<rect class="d" x="-${GAUGE_EDGE_PX}" width="${GAUGE_EDGE_PX}" height="100%"/>`;
     }
     out += `<rect class="e" width="100%" height="100%"/></svg>`;
-    // Meter line: two dashed lines, lit up to the level and faint after it.
-    // pathLength makes one unit one percent of the window width, so a dash
-    // is one cell (10 units, less the gap) wherever the level falls.
+    // Depletion rail: visible full-width track, coloured lit segment cut
+    // into ten cells, and a bright endpoint cap that survives crossing tabs.
     const cell = 100 / GAUGE_CELLS;
     const dash = `stroke-dasharray="${cell - GAUGE_GAP} ${GAUGE_GAP}"`;
     const y = GAUGE_LINE_PX / 2;
+    out += `<line class="track" y1="${y}" y2="${y}" x2="100%" pathLength="100" ${dash}/>`;
     if (level > 0) {
-      out += `<line y1="${y}" y2="${y}" x2="${level}%" pathLength="${level}" ${dash} style="stroke-opacity:var(--l)"/>`;
+      out += `<line class="rail" y1="${y}" y2="${y}" x2="${level}%" pathLength="${level}" ${dash}/>`;
     }
-    if (level < 100) {
-      out +=
-        `<line y1="${y}" y2="${y}" x1="${level}%" x2="100%" pathLength="${100 - level}" ${dash} ` +
-        `stroke-dashoffset="${level % cell}" style="stroke-opacity:var(--t)"/>`;
-    }
+    out += `<rect class="cap" x="${level}%" y="0" width="4" height="${GAUGE_LINE_PX}" transform="translate(-2 0)"/>`;
     return out + `</g></svg>\n`;
   }
 
@@ -405,9 +457,10 @@
     const kind = powerKind(state);
     // While plugged in the level does not affect the colours, only the gauge.
     const level = kind === "battery" || settings.gauge ? quantize(state.percentage) : "-";
+    const urgencyBucket = Math.round(urgency(state, settings) * 20);
     return [
       settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind, level,
-      settings.gauge ? "g" : "n", settings.style,
+      settings.gauge ? "g" : "n", settings.style, urgencyBucket,
     ].join(":");
   }
 
@@ -421,20 +474,51 @@
     const dark = isDark(state, settings);
     const B = BASES[dark ? "dark" : "light"];
     const kind = powerKind(state);
-    const u = urgency(state);
+    const u = urgency(state, settings);
     const k = settings.intensity;
     const accent = accentRgb(state, settings);
 
     // How much accent each surface takes.
-    //   subtle: healthy = a whisper on the strip only; critical = strip,
-    //           toolbar, active tab and new-tab page all tinted.
-    //   vivid:  the strip and active tab carry the colour at every level,
-    //           and urgency adds to it.
+    //   ambient: neutral while healthy; stable meter line carries the level;
+    //            colour enters below ~35% and takes over when critical.
+    //   alert:   almost no tint until urgency is high, then unmistakable.
+    //   subtle:  healthy = a whisper on the strip only; critical = strip,
+    //            toolbar, active tab and new-tab page all tinted.
+    //   vivid:   strip and active tab carry colour at every level.
     const charging = kind === "charging";
     const vivid = settings.style === "vivid";
+    const ambient = settings.style === "ambient";
+    const tank = settings.style === "tank";
+    const alert = settings.style === "alert";
     // Capped so the strip never becomes a mid-tone that no text can sit on.
     let tFrame, tToolbar, tTab, tNtp, tSidebar;
-    if (vivid) {
+    if (tank) {
+      // Address-bar battery: chrome stays neutral, the field is the vessel.
+      // Theme API cannot draw a proportional fill inside the field, so the
+      // field tint depth scales with level, border carries band colour at
+      // full strength, and the badge gives the exact number.
+      tFrame = Math.min(0.5, 0.3 * Math.pow(u, 1.5) * k);
+      tToolbar = clamp01(0.16 * Math.pow(u, 1.5) * k);
+      tTab = clamp01(0.1 + 0.8 * Math.pow(u, 1.3));
+      tNtp = 0;
+      tSidebar = clamp01(0.1 * u * k);
+    } else if (ambient) {
+      // Clear Ambient: still calm, but the state must read at a glance.
+      // A visible tinted fill, a clearly tinted active tab, and a full
+      // accent separator carry the band; the meter carries the level.
+      tFrame = Math.min(0.5, (0.1 + 0.34 * Math.pow(u, 1.1)) * k);
+      tToolbar = clamp01((0.04 + 0.2 * Math.pow(u, 1.4)) * k);
+      tTab = clamp01(0.34 * k + 0.58 * Math.pow(u, 1.2));
+      tNtp = clamp01(0.07 * u * k);
+      tSidebar = clamp01((0.04 + 0.1 * u) * k);
+    } else if (alert) {
+      const a = smoothstep((u - 0.45) / 0.55);
+      tFrame = Math.min(0.5, 0.46 * a * k);
+      tToolbar = clamp01(0.24 * a * k);
+      tTab = clamp01(0.92 * a);
+      tNtp = clamp01(0.08 * a * k);
+      tSidebar = clamp01(0.14 * a * k);
+    } else if (vivid) {
       tFrame = Math.min(0.5, (charging ? 0.34 : 0.3 + 0.16 * u) * k);
       tToolbar = clamp01((0.05 + 0.16 * Math.pow(u, 1.5)) * k);
       tTab = clamp01(0.55 + 0.25 * k + 0.3 * u);
@@ -447,7 +531,9 @@
       tNtp = clamp01(0.1 * u * k);
       tSidebar = tToolbar * 0.5;
     }
-    if (settings.gauge) tFrame = Math.max(tFrame, Math.min(0.5, GAUGE_MIN_TINT * k));
+    const gaugeMinTint = ambient ? 0.16 : alert ? 0.02 : GAUGE_MIN_TINT;
+    const gaugeOn = settings.gauge && !tank;
+    if (gaugeOn) tFrame = Math.max(tFrame, Math.min(0.5, gaugeMinTint * k));
     if (pulse) {
       tFrame = Math.min(0.75, tFrame + 0.25);
       tToolbar = clamp01(tToolbar + 0.2);
@@ -455,13 +541,13 @@
     const tBorder = clamp01(0.3 + 0.7 * u + (charging ? 0.25 : 0));
     // The line under the toolbar carries the colour too (it is all that
     // shows the state when tabs are vertical).
-    const tLine = vivid ? 0.7 : 0;
+    const tLine = vivid ? 0.7 : ambient || tank ? 1 : alert ? 0.25 + 0.65 * u : 0;
 
     const frame = mix(B.frame, accent, tFrame);
     const frameInactive = mix(frame, B.dim, 0.35);
     const toolbar = mix(B.toolbar, accent, tToolbar);
     // With the gauge on, part of the strip shows the neutral colour instead.
-    const stripColours = settings.gauge ? [frame, B.frame] : [frame];
+    const stripColours = gaugeOn ? [frame, B.frame] : [frame];
     const tab = readableSurface(separateFrom(mix(toolbar, accent, tTab), stripColours), B.text);
     const tabSelected = tab.bg;
     const popup = B.toolbar;
@@ -474,7 +560,7 @@
     // Inactive-tab text has to be readable on both the focused and the
     // unfocused strip: take the first candidate that clears both, else the
     // one with the best worst-case.
-    const stripBackdrops = settings.gauge
+    const stripBackdrops = gaugeOn
       ? [frame, frameInactive, B.frame, mix(B.frame, B.dim, 0.35)]
       : [frame, frameInactive];
     const worstOnStrip = (c) => Math.min(...stripBackdrops.map((b) => contrast(c, b)));
@@ -493,6 +579,9 @@
       iconCandidates.find((c) => worstForIcons(c) >= MIN_ICON_CONTRAST) ||
       iconCandidates.reduce((best, c) => (worstForIcons(c) > worstForIcons(best) ? c : best));
 
+    const fieldSurface = tank
+      ? readableSurface(mix(B.field, accent, clamp01((0.22 + 0.34 * (state.percentage / 100)) * k)), B.text)
+      : { bg: B.field, text: B.text };
     const raw = {
       frame,
       frame_inactive: frameInactive,
@@ -504,11 +593,11 @@
       icons_attention: accent,
       toolbar,
       toolbar_text: textOn(toolbar, B.text),
-      toolbar_field: B.field,
-      toolbar_field_text: B.text,
-      toolbar_field_border: mix(B.line, accent, tBorder),
-      toolbar_field_focus: B.field,
-      toolbar_field_text_focus: B.text,
+      toolbar_field: fieldSurface.bg,
+      toolbar_field_text: fieldSurface.text,
+      toolbar_field_border: tank ? accent : mix(B.line, accent, tBorder),
+      toolbar_field_focus: fieldSurface.bg,
+      toolbar_field_text_focus: fieldSurface.text,
       toolbar_field_border_focus: accent,
       toolbar_top_separator: B.line,
       toolbar_bottom_separator: mix(B.line, accent, tLine),
@@ -537,9 +626,9 @@
       properties: { color_scheme: settings.appearance === "auto" ? "system" : dark ? "dark" : "light" },
     };
     let gauge = null;
-    if (settings.gauge) {
+    if (gaugeOn) {
       gauge = { level: quantize(state.percentage), empty: B.frame };
-      theme.images = { additional_backgrounds: [gaugeFile(dark, gauge.level, !!(opts && opts.rtl))] };
+      theme.images = { additional_backgrounds: [gaugeFile(dark, gauge.level, !!(opts && opts.rtl), { palette: settings.palette, charging: kind === "charging" })] };
       // Keep the image on the top toolbars. Otherwise Firefox 157+ stretches
       // it over the whole window, where it shows through the vertical-tabs
       // sidebar as a stripe. Older versions ignore the property.

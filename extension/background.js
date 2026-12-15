@@ -1,4 +1,4 @@
-// Battery Theme — background script
+// Address Bar Battery — background script
 //
 // Reads battery state from the native messaging host and recolors Firefox
 // via browser.theme.update(). The background is an MV3 event page, so nothing
@@ -19,7 +19,7 @@ const HOST_NAME = "com.williamricchiuti.batterytheme";
 // Colour model lives in theme-colors.js (loaded first; see manifest).
 const Colors = globalThis.BatteryColors;
 
-// User settings (palette / intensity / appearance / badge / enabled / gauge / style / motion). Stored in storage.local
+// User settings (palette / intensity / appearance / badge / enabled / gauge / style / motion / notifications). Stored in storage.local
 // under "settings"; a settings UI only has to write that key.
 let settings = Colors.normalizeSettings(null);
 
@@ -42,7 +42,7 @@ function batteryIcon(state) {
   const w = Math.max(1.6, (state.percentage / 100) * 9.6);
   // The bolt pokes outside the battery body, so it must read on the toolbar.
   const boltColor = built.dark ? "#ffffff" : "#15141a";
-  const bolt = state.on_ac
+  const bolt = state.charging
     ? `<path d="M 9.6 1.6 L 5.2 8.8 L 8 8.8 L 6.4 14.4 L 11 7 L 8.2 7 Z" fill="${boltColor}" stroke="${fillColor}" stroke-width="0.4"/>`
     : "";
   // While we tint the toolbar, the outline takes the theme's icon colour so
@@ -93,10 +93,11 @@ function showPlaceholder(mark, title) {
 //   themeKey: Colors.themeKey(...) | "reset"
 //   viewKey:  JSON of the last state shown on the toolbar button
 let painted = { themeKey: null, viewKey: null };
+let notified = {}; // threshold -> timestamp, for full-screen notifications
 
-const NO_HOST_TITLE = "Battery Theme: helper not connected. Click for details.";
-const NO_BATTERY_TITLE = "Battery Theme: this machine has no battery, so the theme is idle.";
-const OLD_HELPER_TITLE = "Battery Theme: the helper needs updating. Click for details.";
+const NO_HOST_TITLE = "Address Bar Battery: helper not connected. Click for details.";
+const NO_BATTERY_TITLE = "Address Bar Battery: this machine has no battery, so the theme is idle.";
+const OLD_HELPER_TITLE = "Address Bar Battery: the helper needs updating. Click for details.";
 
 // Message format version this extension needs from the helper (its "v" field).
 const MIN_HELPER_VERSION = 1;
@@ -236,6 +237,72 @@ function savePainted() {
 //       | { kind: "old-helper" }
 let lastView = null; // re-rendered when settings change
 
+const NOTIFY_REPEAT_MS = 15 * 60 * 1000;
+const NOTIFY_SNOOZE_MS = 30 * 60 * 1000;
+
+function validMinutes(state) {
+  return Number.isInteger(state.minutes_remaining) && state.minutes_remaining >= 0 && state.minutes_remaining <= 10080
+    ? state.minutes_remaining : null;
+}
+
+async function maybeNotify(previous, state) {
+  const mode = settings.notify;
+  if (state.on_ac || state.charging || state.charged) {
+    if (Object.keys(notified).length) {
+      notified = {};
+      browser.storage.session.set({ notified }).catch(() => {});
+    }
+    return;
+  }
+  if (mode === "off") return;
+  if (state.percentage > 25) delete notified.low;
+  if (state.percentage > 15) delete notified.critical;
+  const mins = validMinutes(state);
+  const criticalDue = state.percentage <= 10 || (mins !== null && mins <= 30);
+  const lowDue = mode === "thresholds" && (state.percentage <= 20 || (mins !== null && mins <= 60));
+  const now = Date.now();
+  let band = null;
+  if (criticalDue && (!notified.critical || now - notified.critical >= NOTIFY_REPEAT_MS) &&
+      (!notified.snoozeUntil || now >= notified.snoozeUntil)) band = "critical";
+  else if (lowDue && !criticalDue && !notified.low) band = "low";
+  browser.storage.session.set({ notified }).catch(() => {});
+  if (!band) return;
+  let granted = false;
+  try { granted = await browser.permissions.contains({ permissions: ["notifications"] }); } catch (err) {}
+  if (!granted || !browser.notifications) return;
+  const time = mins === null ? null : `about ${Colors.describeState(state).time}`;
+  const title = band === "critical" ? `Battery ${state.percentage}%` : `Battery ${state.percentage}%`;
+  const action = band === "critical" ? "Plug in now." : "Plug in soon.";
+  const message = [time, state.low_power ? "Low Power Mode" : null, action].filter(Boolean).join(" · ");
+  try {
+    await browser.notifications.create("battery-gauge-low", {
+      type: "basic",
+      iconUrl: browser.runtime.getURL("icons/icon.svg"),
+      title,
+      message,
+    });
+    notified[band] = now;
+    if (band === "critical") notified.low = notified.low || now;
+    browser.storage.session.set({ notified }).catch(() => {});
+  } catch (err) {
+    console.warn("Address Bar Battery: notification failed:", err);
+  }
+}
+
+if (browser.notifications) {
+  const snooze = (id) => {
+    if (id !== "battery-gauge-low") return;
+    notified.snoozeUntil = Date.now() + NOTIFY_SNOOZE_MS;
+    browser.storage.session.set({ notified }).catch(() => {});
+  };
+  if (browser.notifications.onClicked) browser.notifications.onClicked.addListener(async (id) => {
+    snooze(id);
+    try { if (browser.action.openPopup) await browser.action.openPopup(); } catch (err) {}
+  });
+  // Firefox cannot tell user dismissal from system auto-close in onClosed,
+  // so only a click snoozes. Auto-close must not suppress critical repeats.
+}
+
 function render(view) {
   const previous = lastView;
   lastView = view;
@@ -257,6 +324,7 @@ function render(view) {
       if (drained && ps.motion) pulseTheme(view);
     } else setTheme("reset", { kind: "paused" });
     showBattery(state);
+    maybeNotify(previous, state);
   } else {
     // No trustworthy reading: hand the chrome back to the user's own theme
     // rather than painting a made-up battery level.
@@ -298,7 +366,7 @@ let failures = 0;
 let quickDeaths = 0;
 
 const ready = Promise.all([
-  browser.storage.session.get(["painted", "failures", "view", "quickDeaths", "helperDark"]),
+  browser.storage.session.get(["painted", "failures", "view", "quickDeaths", "helperDark", "notified"]),
   browser.storage.local.get("settings"),
 ])
   .then(([session, local]) => {
@@ -313,6 +381,7 @@ const ready = Promise.all([
       !!painted.themeKey && painted.themeKey !== "reset" && settings.appearance === "auto" && settings.enabled;
     if (Number.isInteger(session.failures)) failures = session.failures;
     if (Number.isInteger(session.quickDeaths)) quickDeaths = session.quickDeaths;
+    if (session.notified && typeof session.notified === "object") notified = session.notified;
     settings = Colors.normalizeSettings(local.settings);
   })
   .catch(() => {});
@@ -348,7 +417,7 @@ function connect() {
   try {
     p = browser.runtime.connectNative(HOST_NAME);
   } catch (err) {
-    console.error("Battery Theme: connectNative failed:", err);
+    console.error("Address Bar Battery: connectNative failed:", err);
     noteFailure();
     render({ kind: "no-host" });
     return;
@@ -384,7 +453,7 @@ function connect() {
 
   p.onMessage.addListener((msg) => {
     if (!isValidState(msg)) {
-      console.warn("Battery Theme: ignoring unexpected host message:", msg);
+      console.warn("Address Bar Battery: ignoring unexpected host message:", msg);
       return;
     }
     gotMessage = true;
@@ -411,7 +480,7 @@ function connect() {
     clearTimeout(holdTimer);
     clearTimeout(silentTimer);
     const reason = p.error ? p.error.message : "host exited";
-    console.warn("Battery Theme: host disconnected:", reason);
+    console.warn("Address Bar Battery: host disconnected:", reason);
     if (gotMessage && Date.now() - connectedAt > STABLE_MS) {
       // It had been working for a while, so this is a one-off crash or a
       // sleep/wake hiccup. Keep the current theme and retry right away; the
@@ -449,6 +518,7 @@ browser.runtime.onMessage.addListener((msg) => {
     // Firefox 140 does not deliver the prefers-color-scheme change event to
     // this page (160 does), so there an OS light/dark switch is picked up on
     // the next helper message, or here when the popup opens.
+    painted.viewKey = null; // permission/settings may have changed outside the view key
     if (lastView) render(lastView);
   });
 });
@@ -458,7 +528,18 @@ browser.runtime.onStartup.addListener(() => {});
 browser.runtime.onInstalled.addListener((details) => {
   if (details.reason !== "install") return;
   justInstalled = true;
-  ready.then(maybeOpenSetup); // in case the first connection attempt already finished
+  ready.then(async () => {
+    // Fresh installs start Ambient. Existing users, including updates with
+    // no stored settings, keep the old Vivid/Gauge behaviour until they opt in.
+    const local = await browser.storage.local.get("settings");
+    if (!local.settings) {
+      settings = Colors.normalizeSettings({ ...Colors.DEFAULT_SETTINGS, style: "tank", notify: "off", badge: true });
+      await browser.storage.local.set({ settings });
+      painted.viewKey = null;
+      if (lastView) render(lastView);
+    }
+    maybeOpenSetup();
+  });
 });
 
 if (reducedMotion) {

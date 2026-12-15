@@ -155,10 +155,14 @@ test("status wording", () => {
 test("settings are normalized", () => {
   assert.deepStrictEqual(C.normalizeSettings({ palette: "nope", intensity: 99, appearance: 3, badge: "yes" }), {
     palette: "classic", intensity: 2, appearance: "auto", badge: false, enabled: true, gauge: true,
-    style: "vivid", motion: true,
+    style: "vivid", motion: true, notify: "off",
   });
   assert.strictEqual(C.normalizeSettings({ style: "subtle", motion: false }).style, "subtle");
+  assert.strictEqual(C.normalizeSettings({ style: "vivid" }).style, "vivid");
+  assert.strictEqual(C.normalizeSettings({ style: "alert" }).style, "alert");
   assert.strictEqual(C.normalizeSettings({ style: "loud" }).style, "vivid");
+  assert.strictEqual(C.normalizeSettings({ notify: "critical" }).notify, "critical");
+  assert.strictEqual(C.normalizeSettings({ notify: "loud" }).notify, "off");
   assert.strictEqual(C.normalizeSettings({ motion: false }).motion, false);
   assert.strictEqual(C.normalizeSettings({ badge: true }).badge, true);
 });
@@ -237,10 +241,12 @@ test("gauge: theme points at an image that exists and matches the generator; off
   assert.strictEqual(fs.readdirSync(path.join(ext, "gauge")).length, C.gaugeLevels().length, "no stray files");
   // Meter line: a lit dashed line up to the level and a faint one after it, in step with each other.
   const svg62 = C.gaugeSvg(62);
-  assert.match(svg62, /<line y1="1.5" y2="1.5" x2="62%" pathLength="62" stroke-dasharray="9.84 0.16" style="stroke-opacity:var\(--l\)"\/>/);
-  assert.match(svg62, /x1="62%" x2="100%" pathLength="38" stroke-dasharray="9.84 0.16" stroke-dashoffset="2" style="stroke-opacity:var\(--t\)"\/>/);
-  assert.doesNotMatch(C.gaugeSvg(0), /var\(--l\)"\/>/, "nothing lit at 0%");
-  assert.doesNotMatch(C.gaugeSvg(100), /var\(--t\)"\/>/, "no faint part at 100%");
+  assert.match(svg62, /<line class="rail" y1="4" y2="4" x2="62%" pathLength="62" stroke-dasharray="9\.84 0\.16"\/>/, "coloured rail at 62%");
+  assert.match(svg62, /--rail:#2fd673/, "healthy rail is green, not white");
+  assert.match(C.gaugeSvg(15), /--rail:#ff7a29/, "low rail is orange");
+  assert.match(C.gaugeSvg(42), /#h:target~#m\{[^}]*--rail:#4da3ff/, "charging variant rail is blue");
+  assert.doesNotMatch(C.gaugeSvg(0), /class="rail"/, "nothing lit at 0%");
+  assert.match(C.gaugeSvg(100), /class="track"/, "track still defines the denominator at 100%");
   // Only the cover, the glow and the leading edge are full height: nothing runs through the tab labels.
   assert.strictEqual((svg62.match(/height="100%"/g) || []).length, 3);
   // The cover colours baked into the image are the model's neutral strip colours.
@@ -249,10 +255,10 @@ test("gauge: theme points at an image that exists and matches the generator; off
   // One file per level; the fragment picks dark (none), light, right-to-left, or both.
   const on = C.buildTheme(state(61), null);
   const image = (st, opts) => C.buildTheme(st, null, opts).theme.images.additional_backgrounds[0];
-  assert.strictEqual(image(state(61)), "gauge/r6-62.svg");
-  assert.strictEqual(image(state(61, "battery", false)), "gauge/r6-62.svg#l");
-  assert.strictEqual(image(state(61), { rtl: true }), "gauge/r6-62.svg#r");
-  assert.strictEqual(image(state(61, "battery", false), { rtl: true }), "gauge/r6-62.svg#lr");
+  assert.strictEqual(image(state(61)), "gauge/r8-62.svg");
+  assert.strictEqual(image(state(61, "battery", false)), "gauge/r8-62.svg#l");
+  assert.strictEqual(image(state(61), { rtl: true }), "gauge/r8-62.svg#r");
+  assert.strictEqual(image(state(61, "battery", false), { rtl: true }), "gauge/r8-62.svg#lr");
   assert.strictEqual(C.buildTheme(state(0), null).gauge.level, 0);
   assert.strictEqual(C.buildTheme(state(100), null).gauge.level, 100);
   assert.strictEqual(on.theme.properties.backgrounds_area, "top_toolbars");
@@ -314,4 +320,34 @@ test("icons stay visible on the toolbar and on both parts of the tab strip, at e
         }
       }
   assert.ok(worst >= 3);
+});
+
+test("ambient is calm while healthy, readable at a glance, and loud when low", () => {
+  const healthy = C.buildTheme(state(82), { style: "ambient" });
+  const low = C.buildTheme(state(15), { style: "ambient" });
+  assert.strictEqual(C.DEFAULT_SETTINGS.style, "vivid", "existing users keep Gauge until they opt in");
+  const mid = C.buildTheme(state(35), { style: "ambient" });
+  assert.ok(distance(healthy.raw.frame, healthy.gauge.empty) > 0.05, "healthy ambient fill is visible, not a whisper");
+  assert.ok(distance(healthy.raw.frame, healthy.gauge.empty) < 0.14, "healthy ambient frame stays calm");
+  assert.ok(distance(mid.raw.tab_selected, healthy.raw.tab_selected) > 0.08, "mid battery reads differently from healthy at a glance");
+  assert.ok(distance(low.raw.frame, low.gauge.empty) > 0.12, "low ambient frame is visibly tinted");
+  assert.ok(distance(low.raw.tab_selected, healthy.raw.tab_selected) > 0.12, "low active tab changes state");
+});
+
+test("low battery stays urgent on AC and while charging", () => {
+  assert.ok(C.urgency(state(5, "ac"), { style: "ambient" }) > 0.7);
+  assert.ok(C.urgency(state(5, "charging"), { style: "ambient" }) > 0.7);
+  assert.strictEqual(C.urgency({ ...state(5, "ac"), charged: true }, { style: "ambient" }), 0);
+  const held = C.accentRgb(state(5, "ac"), { style: "ambient" });
+  const healthy = C.accentRgb(state(100, "ac"), { style: "ambient" });
+  assert.ok(distance(held, healthy) > 0.15, "plugged-in critical is not healthy green");
+  const chargingLow = C.accentRgb(state(15, "charging"), { style: "ambient" });
+  const chargingSafe = C.accentRgb(state(42, "charging"), { style: "ambient" });
+  assert.ok(distance(chargingLow, chargingSafe) > 0.15, "low charging keeps urgent colour, safe charging is blue");
+});
+
+test("time remaining and Low Power Mode raise urgency", () => {
+  assert.ok(C.urgency({ ...state(35), minutes_remaining: 45 }, { style: "ambient" }) >= 0.65);
+  assert.ok(C.urgency({ ...state(35), minutes_remaining: 20 }, { style: "ambient" }) >= 0.85);
+  assert.ok(C.urgency({ ...state(35), low_power: true }, { style: "ambient" }) > C.urgency(state(35), { style: "ambient" }));
 });

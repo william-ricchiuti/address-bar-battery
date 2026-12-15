@@ -7,7 +7,7 @@ const { launch, findFirefox, sleep } = require("./harness.js");
 const C = require("../../extension/theme-colors.js");
 
 const skip = findFirefox() ? false : "no Firefox found (set FIREFOX_BIN)";
-const frameFor = (state) => C.css(C.buildTheme({ dark: true, on_ac: false, ...state }, {}).raw.frame);
+const frameFor = (state) => C.css(C.buildTheme({ dark: true, on_ac: false, ...state }, { style: "ambient" }).raw.frame);
 
 test("sleep and wake: a frozen browser and helper catch up to the new reading", { skip: skip || (process.platform === "win32" && "needs POSIX signals") }, async () => {
   const b = await launch();

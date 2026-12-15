@@ -1,8 +1,8 @@
-# Battery Theme
+# Address Bar Battery
 
-A Firefox theme that reflects your laptop's battery. The tab strip fills up to your charge level like a gauge, with a thin ten-cell meter line along the top edge of the window, and its colour shifts from green through amber to red as the battery drains, spreading to the active tab and toolbar when it gets low. While charging it turns blue.
+An ambient battery gauge for Firefox. Fresh installs start in Ambient style: neutral chrome while healthy, a ten-cell meter line along the top edge, and colour that enters as the battery gets low. Gauge style keeps the older vivid tab-strip fill. Optional threshold notifications cover full-screen Firefox, where the tab strip and toolbar are hidden.
 
-![Battery Theme at 20%](docs/screenshots/1.9/2-low-dark.png)
+![Address Bar Battery at 20%](docs/screenshots/1.9/2-low-dark.png)
 
 Firefox can't read the battery on its own, so there are two parts:
 
@@ -33,7 +33,7 @@ On Windows, download the project and run `host\windows\install.bat` (and `host\w
 
 ### 2. The extension
 
-Until the addons.mozilla.org listing is live, load it by hand: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `extension/manifest.json`. A temporary add-on is removed whenever Firefox restarts.
+Install from [addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/battery-gauge/), or load a development copy by hand: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `extension/manifest.json`. A temporary add-on is removed whenever Firefox restarts.
 
 ## Using it
 
@@ -44,19 +44,24 @@ Click the battery button in the toolbar to see the percentage, time remaining an
 | Colours | **Green to red**, or **Colour-blind safe** (neutral to orange). Charging is blue in both. |
 | Appearance | Follow the system's light/dark mode, or force one. Following the system works on every OS and switches as soon as the system does (on Firefox 140 ESR, within a minute). |
 | Tint strength | How strongly the battery colour tints the browser. |
-| Style | **Vivid** shows the battery colour at every level: a coloured gauge, a solid battery-coloured active tab and a coloured line under the toolbar. **Quiet until low** stays close to neutral while the battery is healthy. |
+| Style | **Ambient** is quiet while healthy and louder as risk rises. **Gauge** is the older vivid style: colour at every level and a solid battery-coloured active tab. **Quiet** stays close to neutral while healthy. **Alert only** stays quiet until low, then takes over. Existing users keep their current style until they choose another. |
 | Fill the tab strip to the battery level | The gauge: the strip fills to your charge level with a bright leading edge, and a thin ten-cell meter line runs along the top edge, where it stays visible even when the fill is short. Turn off for an even tint across the whole strip. |
 | Flash when the battery drops to 20% and 10% | A one-second brighter flash of the tab strip and toolbar. Also off when the system's "reduce motion" setting is on. |
+| Full-screen notifications | Off by default. **Critical** warns at 10% or 30 minutes left. **20% + 10%** also warns at 20% or 60 minutes left. Firefox asks for the optional notifications permission only when you turn this on. |
 | Show percentage on the toolbar button | Adds the number as a badge on the button. |
 | Tint Firefox with the battery colour | Turn off to pause the tint. The button and popup keep showing the battery. |
 
-While the tint is on, Battery Theme takes over the browser theme and repaints if another theme is applied. Pause it (or disable the add-on) to use a different theme.
+While the tint is on, Address Bar Battery takes over the browser theme and repaints if another theme is applied. Pause it (or disable the add-on) to use a different theme.
 
 If the button shows **?**, the helper isn't connected or isn't answering: the add-on opens a setup page the first time, and the popup has the install command and a **Try again** button. If it shows **-**, the computer has no battery and the theme stays out of the way (a desktop on a UPS counts as no battery on macOS and Linux).
 
 If you can't tell blue from green (tritanopia), pick **Colour-blind safe**: in the default palette "charging" and "healthy" look alike to you.
 
 To see every colour state without waiting for your battery to drain, open `preview.html` in a browser.
+
+## Optional: full-screen meter experiment
+
+On macOS native full screen with default settings, Firefox keeps the tab strip and toolbar visible while the menu bar is hidden, so Ambient is already on screen. Chrome disappears in HTML/video full screen, or when Hide Toolbars/autohide is enabled. Notifications cover those hidden-chrome cases. For autohide users, `userChrome/battery-fullscreen.css` is an experimental stylesheet scoped to Firefox's collapsed-toolbox state; it keeps only the top 6px meter line visible and reveals full chrome on hover. It does not cover HTML/video full screen, and it needs checking on a real MacBook before it can be recommended. Manual install only for now: copy it into `<profile>/chrome/` and add `@import "battery-fullscreen.css";` to `chrome/userChrome.css`.
 
 ## Optional: outlined tabs (macOS and Linux)
 
