@@ -237,3 +237,119 @@ test("mac installer handles a home folder with awkward characters", () => {
   const dest = path.join(home, "Library", "Application Support", "Mozilla", "NativeMessagingHosts");
   assert.strictEqual(JSON.parse(read(path.join(dest, "com.williamricchiuti.batterytheme.json"))).path, path.join(dest, "battery-host.sh"));
 });
+
+// ---------------------------------------------------------------------------
+// Native host installers: never write through a link, never take over or
+// delete someone else's file, replace files in one step, check the result
+// ---------------------------------------------------------------------------
+
+const MAC_INSTALL = path.join(ROOT, "host", "mac", "install.sh");
+const MAC_UNINSTALL = path.join(ROOT, "host", "mac", "uninstall.sh");
+const LINUX_INSTALL = path.join(ROOT, "host", "linux", "install.sh");
+const LINUX_UNINSTALL = path.join(ROOT, "host", "linux", "uninstall.sh");
+const macDest = (home) => path.join(home, "Library", "Application Support", "Mozilla", "NativeMessagingHosts");
+const linuxManifest = (home) => path.join(home, ".mozilla", "native-messaging-hosts", "com.williamricchiuti.batterytheme.json");
+const linuxHelper = (home) => path.join(home, ".local", "share", "battery-theme", "battery-host.sh");
+const newHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "bt-home-"));
+
+test("installers refuse to write through a planted symlink, and the link target is untouched", () => {
+  for (const [script, target] of [
+    [MAC_INSTALL, (h) => path.join(macDest(h), "com.williamricchiuti.batterytheme.json")],
+    [MAC_INSTALL, (h) => path.join(macDest(h), "battery-host.sh")],
+    [LINUX_INSTALL, linuxManifest],
+    [LINUX_INSTALL, linuxHelper],
+  ]) {
+    const home = newHome();
+    const victim = path.join(home, "victim.txt");
+    fs.writeFileSync(victim, "precious");
+    fs.mkdirSync(path.dirname(target(home)), { recursive: true });
+    fs.symlinkSync(victim, target(home));
+    const r = run(script, home);
+    assert.strictEqual(r.status, 1, `${path.basename(path.dirname(script))}: refuses (${target(home)})`);
+    assert.match(r.stderr, /not installed by Battery Theme/);
+    assert.strictEqual(read(victim), "precious", "the file behind the link is untouched");
+    assert.ok(fs.lstatSync(target(home)).isSymbolicLink(), "the link itself is left as it was");
+  }
+});
+
+test("installers refuse to replace someone else's file of the same name", () => {
+  const home = newHome();
+  fs.mkdirSync(macDest(home), { recursive: true });
+  const theirs = path.join(macDest(home), "battery-host.sh");
+  fs.writeFileSync(theirs, "#!/bin/sh\n# another app's helper\n");
+  const r = run(MAC_INSTALL, home);
+  assert.strictEqual(r.status, 1);
+  assert.strictEqual(read(theirs), "#!/bin/sh\n# another app's helper\n");
+  assert.ok(!fs.existsSync(path.join(macDest(home), "com.williamricchiuti.batterytheme.json")), "nothing half-installed");
+});
+
+test("updating replaces our files in one step (new inode), including the oldest helper version", () => {
+  const home = newHome();
+  fs.mkdirSync(macDest(home), { recursive: true });
+  // The very first helper (before the reliability rework) said "Native
+  // Messaging Host" with capitals; it must still be recognised as ours.
+  const helper = path.join(macDest(home), "battery-host.sh");
+  fs.writeFileSync(helper, "#!/bin/bash\n# Battery Theme Native Messaging Host for macOS\necho old\n");
+  const before = fs.statSync(helper).ino;
+  assert.strictEqual(run(MAC_INSTALL, home).status, 0);
+  assert.strictEqual(read(helper), read(path.join(ROOT, "host", "mac", "battery-host.sh")));
+  assert.notStrictEqual(fs.statSync(helper).ino, before, "a running helper keeps its own copy");
+  assert.strictEqual(fs.statSync(helper).mode & 0o777, 0o755);
+  assert.strictEqual(fs.statSync(path.join(macDest(home), "com.williamricchiuti.batterytheme.json")).mode & 0o777, 0o644);
+  assert.deepStrictEqual(fs.readdirSync(macDest(home)).filter((f) => f.startsWith(".battery-theme")), [], "no temporary files left");
+  // And again, over our own new files.
+  assert.strictEqual(run(MAC_INSTALL, home).status, 0);
+});
+
+test("uninstallers remove only our own files and leave look-alikes and links alone", () => {
+  const home = newHome();
+  fs.mkdirSync(macDest(home), { recursive: true });
+  const theirs = path.join(macDest(home), "battery-host.sh");
+  fs.writeFileSync(theirs, "#!/bin/sh\n# another app's helper\n");
+  const r = run(MAC_UNINSTALL, home);
+  assert.strictEqual(r.status, 0);
+  assert.match(r.stdout, /Left alone/);
+  assert.ok(fs.existsSync(theirs));
+
+  const lhome = newHome();
+  assert.strictEqual(run(LINUX_INSTALL, lhome).status, 0);
+  const victim = path.join(lhome, "victim.txt");
+  fs.writeFileSync(victim, "precious");
+  fs.rmSync(linuxManifest(lhome));
+  fs.symlinkSync(victim, linuxManifest(lhome));
+  assert.strictEqual(run(LINUX_UNINSTALL, lhome).status, 0);
+  assert.ok(fs.lstatSync(linuxManifest(lhome)).isSymbolicLink(), "the link is not removed");
+  assert.strictEqual(read(victim), "precious");
+  assert.ok(!fs.existsSync(linuxHelper(lhome)), "our own helper is removed");
+});
+
+test("installers run the installed helper as a check, and fail when it is broken", () => {
+  const home = newHome();
+  const r = run(MAC_INSTALL, home);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Check: the helper runs/);
+
+  // A copy of the installer next to a helper that does not work.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-broken-"));
+  fs.copyFileSync(LINUX_INSTALL, path.join(dir, "install.sh"));
+  fs.writeFileSync(path.join(dir, "battery-host.sh"), "#!/bin/bash\n# Battery Theme native messaging host (broken)\nexit 7\n");
+  const b = run(path.join(dir, "install.sh"), newHome());
+  assert.strictEqual(b.status, 1);
+  assert.match(b.stderr, /Check failed/);
+});
+
+test("install.sh piped from curl stops, writing nothing, when a download does not match its checksums", () => {
+  const home = newHome();
+  const mirror = fs.mkdtempSync(path.join(os.tmpdir(), "bt-mirror-"));
+  fs.cpSync(path.join(ROOT, "host"), path.join(mirror, "host"), { recursive: true });
+  fs.appendFileSync(path.join(mirror, "host", "mac", "battery-host.sh"), "\n# changed after the installer was released\n");
+  const r = spawnSync("/bin/bash", ["-s"], {
+    input: read(path.join(ROOT, "install.sh")),
+    cwd: home,
+    env: { PATH: process.env.PATH, HOME: home, BATTERY_THEME_OS: "Darwin", BATTERY_THEME_BASE_URL: `file://${mirror}` },
+    encoding: "utf8",
+  });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /does not match this installer/);
+  assert.ok(!fs.existsSync(macDest(home)), "nothing was installed");
+});

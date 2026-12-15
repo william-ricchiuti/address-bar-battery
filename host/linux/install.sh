@@ -13,8 +13,15 @@
 # second copy of the script and manifest goes there:
 #   ~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts/
 # No sandbox permission is changed; reading the battery needs none.
+#
+# Safe to run again (to update) while Firefox is running: each file is
+# written to a temporary file in the same folder and renamed into place, an
+# existing file is only replaced if this project installed it (a plain file
+# with our marker; never a symlink or someone else's file), and the installed
+# helper is run once at the end as a check.
 
 set -e
+umask 022
 
 NAME="com.williamricchiuti.batterytheme"
 FLATPAK_APP="org.mozilla.firefox"
@@ -27,17 +34,68 @@ MANIFEST="$MANIFEST_DIR/$NAME.json"
 FLATPAK_DATA="$HOME/.var/app/$FLATPAK_APP"
 FLATPAK_DIR="$FLATPAK_DATA/.mozilla/native-messaging-hosts"
 
+# Every version of our helper says this near the top; every manifest names us.
+HELPER_MARK="battery theme native messaging host"
+MANIFEST_MARK="\"name\": \"$NAME\""
+
+# ours_or_absent <file> <marker>: true if nothing is there, or our own file is.
+ours_or_absent() {
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    [ -f "$1" ] && [ ! -L "$1" ] && grep -qiF "$2" "$1"
+}
+
+# put_file <source file, or - for stdin> <destination> <mode>
+put_file() {
+    local tmp
+    tmp="$(mktemp "$(dirname "$2")/.battery-theme.XXXXXX")" || return 1
+    if { if [ "$1" = - ]; then cat; else cat "$1"; fi; } >"$tmp" && chmod "$3" "$tmp" && mv -f "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+# self_check <helper>: runs it once (at most 10 s). 0 ok, 3 battery not
+# readable right now (still installed), anything else: the helper is broken.
+self_check() {
+    local out code pid
+    out="$(mktemp "${TMPDIR:-/tmp}/battery-theme-check.XXXXXX")"
+    "$1" --json >"$out" 2>&1 &
+    pid=$!
+    for _ in $(seq 1 100); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        rm -f "$out"
+        return 124
+    fi
+    code=0
+    wait "$pid" || code=$?
+    # Exit 0 must come with a v1 state, or it is not our helper working.
+    if [ "$code" -eq 0 ] && ! grep -q '"v":1' "$out"; then code=2; fi
+    rm -f "$out"
+    return "$code"
+}
+
 # install_host <script dir> <manifest dir>
 install_host() {
-    local script_dir="$1" manifest_dir="$2" escaped
+    local script_dir="$1" manifest_dir="$2" escaped f
     mkdir -p "$script_dir" "$manifest_dir"
-    cp "$SCRIPT_DIR/battery-host.sh" "$script_dir/battery-host.sh"
-    chmod +x "$script_dir/battery-host.sh"
+    for f in "$script_dir/battery-host.sh:$HELPER_MARK" "$manifest_dir/$NAME.json:$MANIFEST_MARK"; do
+        if ! ours_or_absent "${f%%:*}" "${f#*:}"; then
+            echo "Not installing: ${f%%:*} already exists and was not installed by Battery Theme" >&2
+            echo "(or it is a link). Move it away and run this again." >&2
+            exit 1
+        fi
+    done
+    put_file "$SCRIPT_DIR/battery-host.sh" "$script_dir/battery-host.sh" 755
 
     # JSON-escape the path (backslashes and double quotes).
     escaped="${script_dir//\\/\\\\}"
     escaped="${escaped//\"/\\\"}"
-    cat >"$manifest_dir/$NAME.json" <<JSON
+    put_file - "$manifest_dir/$NAME.json" 644 <<JSON
 {
     "name": "$NAME",
     "description": "Native messaging host for Battery Theme extension",
@@ -91,6 +149,18 @@ if has_snap_firefox; then
     echo "  - This project has not tested Snap Firefox. If the popup still says"
     echo "    the helper is not connected, use a Firefox from mozilla.org."
 fi
+
+echo ""
+check=0
+self_check "$HOST_DIR/battery-host.sh" || check=$?
+case "$check" in
+    0) echo "Check: the helper runs and reads the battery." ;;
+    3) echo "Check: the helper runs, but could not read the battery right now. Firefox will show 'helper not connected' until it can." ;;
+    *)
+        echo "Check failed: the installed helper did not run properly (code $check)." >&2
+        exit 1
+        ;;
+esac
 
 echo ""
 echo "Done. Open the Battery Theme popup in Firefox and choose Try again."

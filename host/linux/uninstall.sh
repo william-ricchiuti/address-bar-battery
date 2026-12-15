@@ -10,9 +10,14 @@ FLATPAK_DIR="$HOME/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts"
 
 for f in "$HOST_DIR/battery-host.sh" "$MANIFEST" \
     "$FLATPAK_DIR/battery-host.sh" "$FLATPAK_DIR/$NAME.json"; do
-    if [ -f "$f" ]; then
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    case "$f" in *.json) mark="\"name\": \"com.williamricchiuti.batterytheme\"" ;; *) mark="battery theme native messaging host" ;; esac
+    # Only what this project installed: a plain file with our marker in it.
+    if [ -f "$f" ] && [ ! -L "$f" ] && grep -qiF "$mark" "$f"; then
         rm -f "$f"
         echo "Removed $f"
+    else
+        echo "Left alone: $f (not installed by Battery Theme, or a link)"
     fi
 done
 rmdir "$HOST_DIR" 2>/dev/null || true
