@@ -50,9 +50,16 @@ async function expectExitAfterParentKilled(host, env, childPattern) {
     }
     assert.ok(gone, "helper exited within 10s of its parent dying, with stdin still open");
     if (childPattern) {
-      await sleep(300);
-      const left = spawnSync("pgrep", ["-f", childPattern], { encoding: "utf8" }).stdout.trim();
-      assert.strictEqual(left, "", `leftover child processes: ${left}`);
+      // A killed child can take a moment to go (the fake pmset finishes its
+      // `sleep 0.1` first; a busy CI runner is slower still). A leak is one
+      // that is still there after a few seconds.
+      let left = "";
+      for (let i = 0; i < 30; i++) {
+        await sleep(100);
+        left = spawnSync("pgrep", ["-f", childPattern], { encoding: "utf8" }).stdout.trim();
+        if (!left) break;
+      }
+      assert.strictEqual(left, "", `leftover child processes after 3 s: ${left}`);
     }
   } finally {
     holder.kill("SIGKILL");
