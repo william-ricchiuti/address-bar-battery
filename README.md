@@ -85,6 +85,7 @@ Remove the extension itself from `about:addons`.
 ## Development
 
 ```bash
+npm ci               # once: installs the pinned web-ext (lint, build, zip check)
 npm test             # unit tests: helpers, colour model, installers, package checks
 npm run test:e2e     # end-to-end tests in a real Firefox (FIREFOX_BIN picks the build)
 npm run check        # unit tests + web-ext lint + store zip check
@@ -102,7 +103,8 @@ npm start            # run in a scratch Firefox profile
 - `node tools/shoot.js <folder>` takes screenshots of a real Firefox window in every battery state.
 - `HANDOFF.md` has the design notes, the message format, the Firefox constraints behind the design, and what has been tested where.
 - `docs/amo-listing.md` has the store listing text and the notes for Mozilla's reviewers.
-- `docs/ci/github-actions.yml` is a proposed CI workflow. It is not active until copied to `.github/workflows/`.
+- `.github/workflows/ci.yml` runs the unit tests, lint, zip check and end-to-end tests on every pull request and push to main. Its job summary lists skipped tests by name; a skip is not a pass. The Windows job only runs when started by hand.
+- web-ext is pinned to an exact version in `package.json` and `package-lock.json`; it is a development tool only and never ships in the extension.
 
 To get a signed build that survives restarts without the store listing, set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from your [Firefox Add-ons API keys](https://addons.mozilla.org/developers/addon/api/key/) and run `npm run sign`.
 
