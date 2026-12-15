@@ -14,7 +14,7 @@ const C = require("../../extension/theme-colors.js");
 const platform = process.platform === "darwin" ? "mac" : process.platform === "linux" ? "linux" : null;
 const skip = !findFirefox() ? "no Firefox found (set FIREFOX_BIN)" : !platform ? "no shell helper for this OS" : false;
 const rgb = (c) => C.css(c);
-const frameFor = (state) => rgb(C.buildTheme({ dark: true, ...state }, {}).raw.frame);
+const frameFor = (state) => rgb(C.buildTheme({ dark: true, ...state }, { style: "vivid" }).raw.frame);
 
 // Returns { env, set(percentage, plugged) } for a fake battery.
 function fakeBattery() {
@@ -60,7 +60,7 @@ test("the real helper, started by a real Firefox, drives the theme and exits wit
   const helper = path.join(battery.dir, "battery-host.sh");
   fs.copyFileSync(path.join(ROOT, "host", platform, "battery-host.sh"), helper);
   fs.chmodSync(helper, 0o755);
-  const b = await launch({ helper: { path: helper }, env: battery.env });
+  const b = await launch({ helper: { path: helper }, env: battery.env, style: "vivid" });
   let pids = "";
   try {
     await b.waitForTheme((t) => t.frame === frameFor({ percentage: 64 }), "64% from the real helper", 10000);

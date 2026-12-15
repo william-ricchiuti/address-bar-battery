@@ -85,7 +85,7 @@ With Appearance on "Match system" the theme is applied with `color_scheme: "syst
 
 All in `extension/theme-colors.js`; `preview.html` shows every state.
 
-- **Two styles** (`settings.style`): `vivid` (default) shows colour at every level; `subtle` stays near neutral above 50%.
+- **Three styles** (`settings.style`, decision D1, 2026-12-14): `tank` (Address bar; seeded for fresh installs with the badge on) keeps chrome neutral and tints the address field; `vivid` (Gauge; default for existing users) shows colour at every level with the tab-strip fill; `alert` (Alert only) stays neutral until low. Retired values map to the nearest kept style in `normalizeSettings`: `subtle` (1.9.0 Quiet until low) -> `alert`, `ambient` (prototype only) -> `tank`.
 - **Urgency** rises 0 to 1 between 50% and 10% and drives both hue and how much surface is tinted.
 - **Charging is blue.** Plugged in but not charging shows the healthy colour.
 - **OKLCH/OKLab** stops and blending. **WCAG-measured** text (4.5:1) and icons (3:1).

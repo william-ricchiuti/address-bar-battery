@@ -1,4 +1,4 @@
-// Battery Theme — setup page. Opened once after installation when the helper
+// Address Bar Battery — setup page. Opened once after installation when the helper
 // is missing (and from the popup). Follows the view published by the
 // background page, so it flips to "Connected" by itself once the helper runs.
 "use strict";
@@ -18,7 +18,7 @@ function draw() {
   $("doneText").textContent =
     view.kind === "battery"
       ? `The helper is running and reports ${view.state.percentage}%. Firefox will now follow your battery.`
-      : "The helper is running, but this computer doesn't report a battery, so Battery Theme will leave your Firefox theme alone.";
+      : "The helper is running, but this computer doesn't report a battery, so Address Bar Battery will leave your Firefox theme alone.";
 }
 
 async function readView() {

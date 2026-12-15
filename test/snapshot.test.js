@@ -13,7 +13,7 @@ const FILE = path.join(__dirname, "fixtures", "theme-snapshot.json");
 
 function snapshot() {
   const out = {};
-  for (const dark of [true, false]) for (const palette of ["classic", "cvd"]) for (const style of ["vivid", "subtle"])
+  for (const dark of [true, false]) for (const palette of ["classic", "cvd"]) for (const style of ["tank", "vivid", "alert"])
     for (const kind of ["battery", "charging", "ac"]) for (const p of [0, 5, 10, 20, 35, 50, 80, 100]) {
       for (const intensity of [1, 1.5]) {
         const state = { percentage: p, on_ac: kind !== "battery", charging: kind === "charging", dark };
@@ -52,7 +52,7 @@ test("the model is deterministic and total: any percentage and any settings give
     };
     const settings = {
       palette: pick(["classic", "cvd", "nonsense", undefined]), intensity: pick([0, 0.5, 1, 1.5, 2, -3, 99, NaN, "1"]),
-      appearance: pick(["auto", "dark", "light", "x"]), style: pick(["vivid", "subtle", null]),
+      appearance: pick(["auto", "dark", "light", "x"]), style: pick(["tank", "vivid", "alert", "subtle", "ambient", null]),
       gauge: pick([true, false, undefined]), motion: pick([true, false]),
     };
     const a = C.buildTheme(state, settings), b = C.buildTheme(state, settings);

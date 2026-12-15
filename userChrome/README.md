@@ -37,3 +37,7 @@ Copy `userChrome/battery-theme.css` into `<profile>/chrome/` and add `@import "b
 ## Status
 
 The selectors were checked against Firefox 160's own `tabs.css`. How the outlines look in the real tab strip has not been reviewed yet; the two percentages in `battery-theme.css` (fill and outline strength) are the knobs.
+
+## Full-screen meter experiment
+
+`battery-fullscreen.css` is separate from the tab-outline stylesheet. It only acts when Firefox has collapsed the nav toolbox (`fullscreenNavToolboxHidden`) and excludes DOM/video full screen. On macOS native full screen with default settings, the toolbox stays visible and the file does nothing. When autohide collapses chrome, it keeps only the top 6px meter line visible; hover or keyboard focus reveals the full toolbox. This is manual-install only and must be verified on a real MacBook, with Hide Toolbars on/off, vertical tabs, and light/dark, before any installer support is added.

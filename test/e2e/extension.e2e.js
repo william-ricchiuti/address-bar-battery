@@ -10,11 +10,15 @@ const { launch, findFirefox, sleep } = require("./harness.js");
 const C = require("../../extension/theme-colors.js");
 
 const skip = findFirefox() ? false : "no Firefox found (set FIREFOX_BIN)";
-const expected = (state, settings) => C.buildTheme({ dark: true, ...state }, settings || {});
+// The engine tests pin the Gauge style: its tab-strip fill and per-2% gauge
+// image are the strongest observables. The fresh-install test checks the
+// Address bar seed separately.
+const expected = (state, settings) => C.buildTheme({ dark: true, ...state }, { style: "vivid", ...(settings || {}) });
+const expectedFresh = (state) => C.buildTheme({ dark: true, ...state }, { style: "tank", badge: true });
 const rgb = (c) => C.css(c);
 
 async function withBrowser(opts, fn) {
-  const b = await launch(opts);
+  const b = await launch({ style: "vivid", ...opts });
   try {
     await fn(b);
   } finally {
@@ -22,10 +26,41 @@ async function withBrowser(opts, fn) {
   }
 }
 
-test("a battery reading themes the real browser window", { skip }, async () => {
+test("a fresh install starts in the Address bar style with the badge on", { skip }, async () => {
   await withBrowser({ install: false, prefs: { "ui.systemUsesDarkTheme": 1 } }, async (b) => {
     const state = b.setState({ percentage: 42 });
     await b.install();
+    const want = expectedFresh(state);
+    const t = await b.waitForTheme((t) => t.field === rgb(want.raw.toolbar_field) && t.frame === rgb(want.raw.frame), "Address bar theme for 42%");
+    assert.ok(t.lwtheme, "a theme is active");
+    assert.ok(!t.gauge, "no tab-strip gauge in the Address bar style");
+    assert.strictEqual(t.paintedSelectedTab, rgb(want.raw.tab_selected), "selected tab colour as painted");
+    const { settings } = await b.inExtensionPage(`const done = arguments[0]; browser.storage.local.get("settings").then(done);`);
+    assert.strictEqual(settings.style, "tank", "fresh install seeded the Address bar style");
+    assert.strictEqual(settings.badge, true, "fresh install seeded the percentage badge");
+
+    // The system switches to light.
+    await b.setPref("ui.systemUsesDarkTheme", 0);
+    await sleep(300);
+    const light = b.setState({ percentage: 42, dark: false });
+    const wantLight = expectedFresh(light);
+    await b.waitForTheme((t) => t.field === rgb(wantLight.raw.toolbar_field) && t.frame === rgb(wantLight.raw.frame), "light field");
+    await b.setPref("ui.systemUsesDarkTheme", 1);
+
+    // Charging at a safe level is blue in the field border.
+    const charging = b.setState({ percentage: 42, on_ac: true, charging: true });
+    const wantCh = expectedFresh(charging);
+    await b.waitForTheme((t) => t.field === rgb(wantCh.raw.toolbar_field), "charging field");
+
+    const view = (await b.session()).view;
+    assert.strictEqual(view.kind, "battery");
+    assert.strictEqual(view.state.percentage, 42);
+  });
+});
+
+test("a battery reading themes the real browser window (Gauge style)", { skip }, async () => {
+  await withBrowser({ prefs: { "ui.systemUsesDarkTheme": 1 } }, async (b) => {
+    const state = b.setState({ percentage: 42 });
     const want = expected(state);
     const t = await b.waitForTheme((t) => t.frame === rgb(want.raw.frame), "frame colour for 42%");
     assert.ok(t.lwtheme, "a theme is active");
@@ -33,23 +68,16 @@ test("a battery reading themes the real browser window", { skip }, async () => {
     assert.strictEqual(t.paintedSelectedTab, rgb(want.raw.tab_selected), "selected tab colour as painted");
     assert.strictEqual(t.field, rgb(want.raw.toolbar_field));
 
-    // The system switches to light.
     await b.setPref("ui.systemUsesDarkTheme", 0);
     await sleep(300);
     const light = b.setState({ percentage: 42, dark: false });
-    const wantLight = expected(light);
-    const tl = await b.waitForTheme((t) => t.frame === rgb(wantLight.raw.frame), "light frame");
+    const tl = await b.waitForTheme((t) => t.frame === rgb(expected(light).raw.frame), "light frame");
     assert.deepStrictEqual(tl.gauge, { level: 42, variant: "l" });
     await b.setPref("ui.systemUsesDarkTheme", 1);
 
     // Charging is blue and keeps the gauge at the real level.
     const charging = b.setState({ percentage: 42, on_ac: true, charging: true });
-    const wantCh = expected(charging);
-    await b.waitForTheme((t) => t.frame === rgb(wantCh.raw.frame), "charging frame");
-
-    const view = (await b.session()).view;
-    assert.strictEqual(view.kind, "battery");
-    assert.strictEqual(view.state.percentage, 42);
+    await b.waitForTheme((t) => t.frame === rgb(expected(charging).raw.frame), "charging frame");
   });
 });
 
@@ -178,6 +206,9 @@ test("the popup's controls change the real theme", { skip }, async () => {
     await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "25% classic");
     await b.openPopup();
     assert.strictEqual(await b.inPage(`return document.getElementById("percent").textContent;`), "25");
+    assert.deepStrictEqual(await b.inPage(`return [...document.querySelectorAll("input[name=style]")].map((i) => i.value);`),
+      ["tank", "vivid", "alert"], "the popup offers exactly Address bar, Gauge and Alert only");
+    assert.strictEqual(await b.inPage(`return document.querySelector("input[name=style]:checked").value;`), "vivid");
     await b.inPage(`document.querySelector('input[name=palette][value=cvd]').click();`);
     await b.waitForTheme((t) => t.frame === rgb(expected(s, { palette: "cvd" }).raw.frame), "cvd palette");
     await b.inPage(`document.querySelector('input[name=gauge]').click();`);
@@ -231,7 +262,7 @@ test("new windows and private windows get the theme too", { skip }, async () => 
 });
 
 test("closing Firefox ends the helper", { skip }, async () => {
-  let b = await launch();
+  let b = await launch({ style: "vivid" });
   b.setState({ percentage: 80 });
   await b.waitForTheme((t) => t.gauge, "theme");
   const fs = require("node:fs");
@@ -255,6 +286,8 @@ test("light/dark follows the OS at once, even when the helper cannot tell", { sk
   await withBrowser({ install: false, prefs: { "ui.systemUsesDarkTheme": 1 } }, async (b) => {
     const s = b.setState({ percentage: 70, dark: null }); // e.g. Windows or KDE
     await b.install();
+    // A fresh install seeds Address bar; pin Gauge so the light gauge image is checked too.
+    await b.setSettings({ style: "vivid" });
     const dark = rgb(expected({ ...s, dark: true }).raw.frame);
     const light = rgb(expected({ ...s, dark: false }).raw.frame);
     await b.waitForTheme((t) => t.frame === dark, "dark from the OS setting");
@@ -282,6 +315,7 @@ test("light/dark follows the OS at once, even when the helper cannot tell", { sk
   await withBrowser({ install: false, prefs: { "ui.systemUsesDarkTheme": 0 } }, async (b) => {
     const s = b.setState({ percentage: 70, dark: true });
     await b.install();
+    await b.setSettings({ style: "vivid" });
     await b.waitForTheme((t) => t.frame === rgb(expected({ ...s, dark: false }).raw.frame), "settles on light");
   });
   // Forced appearance ignores both.
@@ -312,6 +346,8 @@ test("right-to-left Firefox mirrors the gauge", { skip }, async (t) => {
   await withBrowser({ install: false, langpack: { path: langpack, locale: "ar" } }, async (b) => {
     b.setState({ percentage: 30 });
     await b.install();
+    // A fresh install seeds Address bar, which draws no gauge: pin Gauge.
+    await b.setSettings({ style: "vivid" });
     const th = await b.waitForTheme((t) => t.gauge && t.gauge.level === 30, "gauge");
     assert.strictEqual(th.gauge.variant, "r", "mirrored variant requested");
     assert.strictEqual(await b.chrome(`return document.documentElement.matches(":-moz-locale-dir(rtl)");`), true);
@@ -357,7 +393,7 @@ test("the gauge as actually drawn: fill, cover and meter line, in dark, light an
     for (const dark of [true, false]) {
       await b.setPref("ui.systemUsesDarkTheme", dark ? 1 : 0);
       const s = b.setState({ percentage: 40, dark });
-      const want = C.buildTheme(s, {});
+      const want = C.buildTheme(s, { style: "vivid" });
       await b.waitForTheme((t) => t.frame === rgb(want.raw.frame) && t.gauge && t.gauge.variant === (dark ? "" : "l"), `40% ${dark ? "dark" : "light"}`);
       await sleep(600);
       const [fill, cover, lit, faint, justInside, justOutside] =

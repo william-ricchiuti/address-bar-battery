@@ -1,11 +1,11 @@
-// Battery Theme — helper install instructions, shared by the popup and the
+// Address Bar Battery — helper install instructions, shared by the popup and the
 // setup page.
 (function (root) {
   "use strict";
   const REPO = "https://github.com/william-ricchiuti/battery-theme";
   root.BatteryHelp = {
     repoUrl: REPO,
-    why: "Firefox doesn't let extensions read the battery, so Battery Theme uses a small helper script on this computer.",
+    why: "Firefox doesn't let extensions read the battery, so Address Bar Battery uses a small helper script on this computer.",
     // Keyed by runtime.getPlatformInfo().os; anything else uses "default".
     install: {
       default: {

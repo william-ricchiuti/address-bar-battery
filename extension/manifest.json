@@ -1,13 +1,16 @@
 {
     "manifest_version": 3,
-    "name": "Battery Theme",
-    "version": "1.9.0",
-    "description": "Tints Firefox to reflect your laptop battery: calm when healthy, amber then red as it drains, blue while charging. Needs a small helper script.",
+    "name": "Address Bar Battery",
+    "version": "1.10.0",
+    "description": "Your address bar becomes your battery gauge: it tints green, amber, orange or blue with your charge, exact percentage on the toolbar button. Needs a small helper script.",
     "permissions": [
         "theme",
         "nativeMessaging",
         "alarms",
         "storage"
+    ],
+    "optional_permissions": [
+        "notifications"
     ],
     "background": {
         "scripts": [
@@ -16,7 +19,7 @@
         ]
     },
     "action": {
-        "default_title": "Battery Theme",
+        "default_title": "Address Bar Battery",
         "default_popup": "popup.html",
         "default_icon": "icons/toolbar.svg",
         "default_area": "navbar"
