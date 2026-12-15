@@ -12,7 +12,27 @@ const path = require("node:path");
 const { launch, sleep } = require("../test/e2e/harness.js");
 
 const TITLES = ["Wikipedia", "MDN Web Docs", "Firefox", "Inbox (3)", "Weather", "Calendar", "News", "Maps"];
-const VERTICAL = { "sidebar.revamp": true, "sidebar.verticalTabs": true };
+// Store pictures: no other product's name in any tab.
+const STORE_TITLES = ["Notes", "Recipes", "Inbox (3)", "Weather", "Calendar", "Photos", "Maps", "Reading list"];
+
+// Store shots load a plain local article as http://example.org/ (a domain
+// reserved for examples), through a tiny local server that Firefox reaches
+// as its HTTP proxy. A file:// URL would show this computer's folders (and
+// user name) in the address bar.
+const http = require("node:http");
+let storeServer = null;
+async function storePort() {
+  if (!storeServer) {
+    const html = fs.readFileSync(path.join(__dirname, "shoot-page.html"));
+    storeServer = http.createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(html);
+    });
+    await new Promise((r) => storeServer.listen(0, "127.0.0.1", r));
+  }
+  return storeServer.address().port;
+}
+const VERTICAL = { "sidebar.revamp": true, "sidebar.verticalTabs": true, "sidebar.verticalTabs.dragToPinPromo.dismissed": true };
 
 // name: { state, settings?, tabs?, width?, height?, prefs?, whole? }
 const SCENARIOS = {
@@ -69,6 +89,7 @@ const SCENARIOS = {
   // (5-popup-dark.png is taken by hand: the popup is a separate native panel that a headless capture does not include.)
   "store-6-low-light": { state: { percentage: 20, minutes_remaining: 54, dark: false }, store: true },
   "store-7-vertical-dark": { state: { percentage: 34, minutes_remaining: 95 }, store: true, prefs: VERTICAL },
+  "store-8-gauge-dark": { state: { percentage: 64, minutes_remaining: 241 }, settings: { style: "vivid" }, store: true },
 };
 
 // A quiet new-tab page: no network content, just the search box on the theme's own background.
@@ -91,7 +112,11 @@ const STORE_PREFS = {
 
 async function shoot(name, sc, outDir) {
   const scale = Number(process.env.SHOOT_SCALE || (sc.store ? 2 : 1)); // whole-window shots only
-  if (sc.store) sc = { whole: true, newtab: true, height: 800, ...sc, prefs: { ...STORE_PREFS, ...(sc.prefs || {}) } };
+  if (sc.store) {
+    const port = await storePort();
+    const proxy = { "network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": port, "network.proxy.no_proxies_on": "" };
+    sc = { whole: true, newtab: true, height: 800, ...sc, prefs: { ...STORE_PREFS, ...proxy, ...(sc.prefs || {}) } };
+  }
   const b = await launch({
     width: sc.width || 1280,
     height: sc.height || (sc.whole ? 520 : 400),
@@ -107,14 +132,17 @@ async function shoot(name, sc, outDir) {
     b.setState(sc.state);
     await b.install();
     if (sc.settings) await b.setSettings(sc.settings);
-    await b.client.send("WebDriver:Navigate", { url: sc.newtab ? "about:home" : "about:blank" });
+    // Store shots show an ordinary local article (no network, no other site's
+    // branding); a headless New Tab page renders empty.
+    const page = sc.store ? "http://example.org/" : sc.newtab ? "about:home" : "about:blank";
+    await b.client.send("WebDriver:Navigate", { url: page });
     const n = sc.tabs === undefined ? 5 : sc.tabs;
     await b.chrome(`
       const [n, titles] = arguments;
       const principal = Services.scriptSecurityManager.getSystemPrincipal();
       for (let i = 1; i < n; i++) {
         gBrowser.addTab("data:text/html,<title>" + titles[i % titles.length] + "</title>", { triggeringPrincipal: principal });
-      }`, [n, TITLES]);
+      }`, [n, sc.store ? STORE_TITLES : TITLES]);
     await b.waitForTheme((t) => t.lwtheme, "theme", 10000);
     // Automation paints the address bar with warning stripes and a robot
     // icon; a user never sees those, so take them off for the picture.
@@ -149,4 +177,5 @@ async function shoot(name, sc, outDir) {
       process.exitCode = 1;
     }
   }
+  if (storeServer) storeServer.close();
 })();
