@@ -534,8 +534,9 @@ browser.runtime.onInstalled.addListener((details) => {
   if (details.reason !== "install") return;
   justInstalled = true;
   ready.then(async () => {
-    // Fresh installs start Ambient. Existing users, including updates with
-    // no stored settings, keep the old Vivid/Gauge behaviour until they opt in.
+    // Fresh installs start in the Address bar style with the badge on.
+    // Existing users, including updates with no stored settings, keep the
+    // Gauge ("vivid") behaviour until they opt in.
     const local = await browser.storage.local.get("settings");
     if (!local.settings) {
       settings = Colors.normalizeSettings({ ...Colors.DEFAULT_SETTINGS, style: "tank", notify: "off", badge: true });

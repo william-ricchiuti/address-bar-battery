@@ -80,5 +80,4 @@ legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 12px; }
 
 @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
 
-.segmented-4 { grid-template-columns: 1fr 1fr; }
 .hint { margin: 6px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }

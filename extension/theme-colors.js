@@ -4,9 +4,10 @@
 // Node tests / preview page, so everything here must stay side-effect free.
 //
 // Design rules:
-//   1. Ambient is the default: neutral chrome while healthy, a stable meter
-//      always present, and colour that enters only as risk rises. Vivid is
-//      the old gauge-first style. Alert only stays quiet until low.
+//   1. Three styles. Address bar ("tank", the fresh-install default): neutral
+//      chrome, the address field carries the battery. Gauge ("vivid"): the
+//      tab strip fills to the level, colour at every level. Alert only
+//      ("alert"): no tint until low, then unmistakable.
 //   2. Escalate with urgency. As the battery drops, BOTH the hue and the
 //      amount of tinted surface grow, so 15% is unmistakable even if you
 //      cannot tell red from green. Time remaining and Low Power Mode can
@@ -33,7 +34,8 @@
     badge: false,        // show the percentage as a badge on the toolbar button
     enabled: true,       // false = leave the browser theme alone (button and popup keep working)
     gauge: true,         // fill the tab strip only up to the battery level
-    style: "vivid",      // existing-user default; fresh installs are seeded to "ambient" by background.js
+    style: "vivid",      // "tank" (Address bar) | "vivid" (Gauge) | "alert" (Alert only).
+                         // Existing-user default; fresh installs are seeded to "tank" by background.js.
     motion: true,        // flash the chrome once when the battery drops through 20% / 10%
     notify: "off",       // "off" | "critical" | "thresholds" (optional notifications permission)
   };
@@ -215,6 +217,13 @@
   // -------------------------------------------------------------------------
   // Model
   // -------------------------------------------------------------------------
+  const STYLES = ["tank", "vivid", "alert"];
+  // Styles that were cut, mapped to the nearest kept one so a stored value
+  // never silently falls back to the loud default. "subtle" (Quiet until
+  // low, shipped in 1.9.0) -> Alert only; "ambient" (prototype only) ->
+  // Address bar.
+  const RETIRED_STYLES = { subtle: "alert", ambient: "tank" };
+
   function normalizeSettings(s) {
     const out = { ...DEFAULT_SETTINGS, ...(s || {}) };
     if (!PALETTES[out.palette]) out.palette = DEFAULT_SETTINGS.palette;
@@ -223,7 +232,8 @@
     out.badge = out.badge === true;
     out.enabled = out.enabled !== false;
     out.gauge = out.gauge !== false;
-    if (!["tank", "ambient", "vivid", "subtle", "alert"].includes(out.style)) out.style = DEFAULT_SETTINGS.style;
+    if (Object.prototype.hasOwnProperty.call(RETIRED_STYLES, out.style)) out.style = RETIRED_STYLES[out.style];
+    if (!STYLES.includes(out.style)) out.style = DEFAULT_SETTINGS.style;
     out.motion = out.motion !== false;
     out.notify = ["off", "critical", "thresholds"].includes(out.notify) ? out.notify : "off";
     return out;
@@ -248,8 +258,7 @@
   // time remaining and Low Power Mode raise urgency earlier.
   function urgency(state, rawSettings) {
     const settings = normalizeSettings(rawSettings);
-    const ambientLike = settings.style === "tank" || settings.style === "ambient" || settings.style === "alert";
-    if (!ambientLike) {
+    if (settings.style === "vivid") {
       if (powerKind(state) !== "battery") return 0;
       return smoothstep((50 - state.percentage) / 40);
     }
@@ -283,14 +292,13 @@
     const settings = normalizeSettings(rawSettings);
     const palette = PALETTES[settings.palette];
     const kind = powerKind(state);
-    const ambientLike = settings.style === "tank" || settings.style === "ambient" || settings.style === "alert";
-    if (!ambientLike) {
+    if (settings.style === "vivid") {
       if (kind === "charging") return palette.charging.slice();
       return interpolateStops(palette.battery, kind === "ac" ? 100 : state.percentage);
     }
     if (state.charged) return interpolateStops(palette.battery, 100);
     if (kind === "charging" && state.percentage >= 30) return palette.charging.slice();
-    // Ambient/alert: plugged in but not charging, or charging from low,
+    // Address bar / Alert only: plugged in but not charging, or charging from low,
     // shows the actual level colour. Held 80% is calm; held 5% is red.
     return interpolateStops(palette.battery, state.percentage);
   }
@@ -479,15 +487,10 @@
     const accent = accentRgb(state, settings);
 
     // How much accent each surface takes.
-    //   ambient: neutral while healthy; stable meter line carries the level;
-    //            colour enters below ~35% and takes over when critical.
-    //   alert:   almost no tint until urgency is high, then unmistakable.
-    //   subtle:  healthy = a whisper on the strip only; critical = strip,
-    //            toolbar, active tab and new-tab page all tinted.
-    //   vivid:   strip and active tab carry colour at every level.
+    //   tank:  chrome neutral, the address field is the battery.
+    //   alert: almost no tint until urgency is high, then unmistakable.
+    //   vivid: strip and active tab carry colour at every level.
     const charging = kind === "charging";
-    const vivid = settings.style === "vivid";
-    const ambient = settings.style === "ambient";
     const tank = settings.style === "tank";
     const alert = settings.style === "alert";
     // Capped so the strip never becomes a mid-tone that no text can sit on.
@@ -502,15 +505,6 @@
       tTab = clamp01(0.1 + 0.8 * Math.pow(u, 1.3));
       tNtp = 0;
       tSidebar = clamp01(0.1 * u * k);
-    } else if (ambient) {
-      // Clear Ambient: still calm, but the state must read at a glance.
-      // A visible tinted fill, a clearly tinted active tab, and a full
-      // accent separator carry the band; the meter carries the level.
-      tFrame = Math.min(0.5, (0.1 + 0.34 * Math.pow(u, 1.1)) * k);
-      tToolbar = clamp01((0.04 + 0.2 * Math.pow(u, 1.4)) * k);
-      tTab = clamp01(0.34 * k + 0.58 * Math.pow(u, 1.2));
-      tNtp = clamp01(0.07 * u * k);
-      tSidebar = clamp01((0.04 + 0.1 * u) * k);
     } else if (alert) {
       const a = smoothstep((u - 0.45) / 0.55);
       tFrame = Math.min(0.5, 0.46 * a * k);
@@ -518,20 +512,15 @@
       tTab = clamp01(0.92 * a);
       tNtp = clamp01(0.08 * a * k);
       tSidebar = clamp01(0.14 * a * k);
-    } else if (vivid) {
+    } else {
+      // vivid (Gauge)
       tFrame = Math.min(0.5, (charging ? 0.34 : 0.3 + 0.16 * u) * k);
       tToolbar = clamp01((0.05 + 0.16 * Math.pow(u, 1.5)) * k);
       tTab = clamp01(0.55 + 0.25 * k + 0.3 * u);
       tNtp = clamp01((0.05 + 0.1 * u) * k);
       tSidebar = clamp01((0.1 + 0.1 * u) * k);
-    } else {
-      tFrame = Math.min(0.5, (charging ? 0.12 : 0.07 + 0.33 * u) * k);
-      tToolbar = clamp01(0.16 * Math.pow(u, 1.5) * k);
-      tTab = clamp01((charging ? 0.24 : 0.14) * k + 0.86 * Math.pow(u, 1.2));
-      tNtp = clamp01(0.1 * u * k);
-      tSidebar = tToolbar * 0.5;
     }
-    const gaugeMinTint = ambient ? 0.16 : alert ? 0.02 : GAUGE_MIN_TINT;
+    const gaugeMinTint = alert ? 0.02 : GAUGE_MIN_TINT;
     const gaugeOn = settings.gauge && !tank;
     if (gaugeOn) tFrame = Math.max(tFrame, Math.min(0.5, gaugeMinTint * k));
     if (pulse) {
@@ -541,7 +530,7 @@
     const tBorder = clamp01(0.3 + 0.7 * u + (charging ? 0.25 : 0));
     // The line under the toolbar carries the colour too (it is all that
     // shows the state when tabs are vertical).
-    const tLine = vivid ? 0.7 : ambient || tank ? 1 : alert ? 0.25 + 0.65 * u : 0;
+    const tLine = tank ? 1 : alert ? 0.25 + 0.65 * u : 0.7;
 
     const frame = mix(B.frame, accent, tFrame);
     const frameInactive = mix(frame, B.dim, 0.35);

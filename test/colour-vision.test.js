@@ -45,7 +45,7 @@ test("classic palette: full vs low survives red-green blindness (it also changes
 });
 
 test("urgency is never colour alone: the tinted area grows as the battery drops, in both palettes", () => {
-  for (const palette of ["classic", "cvd"]) for (const dark of [true, false]) for (const style of ["vivid", "subtle"]) {
+  for (const palette of ["classic", "cvd"]) for (const dark of [true, false]) for (const style of ["tank", "vivid", "alert"]) {
     const B = C.buildTheme(state(100, "battery", dark), { palette, style }).raw;
     const low = C.buildTheme(state(8, "battery", dark), { palette, style }).raw;
     // At 8% the toolbar itself is visibly tinted; at 100% it is close to neutral.

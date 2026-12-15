@@ -4,7 +4,7 @@
  * On macOS native full screen with default settings, the tab strip and
  * toolbar stay visible while the menu bar is hidden, so
  * fullscreenNavToolboxHidden is absent and this file does nothing. That is
- * the main MacBook case: Ambient theme/meter are already on screen.
+ * the main MacBook case: the battery theme is already on screen.
  *
  * When Hide Toolbars/autohide collapses chrome, keep only the top 6px of
  * the toolbox visible: the generated meter line. Hover or keyboard focus
