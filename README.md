@@ -47,7 +47,7 @@ Click the battery button in the toolbar to see the percentage, time remaining an
 | Style | **Address bar** (default for new installs) keeps the chrome neutral and tints the address field with your charge. **Gauge** is the older vivid style: the tab strip fills to the level, colour at every level and a solid battery-coloured active tab. **Alert only** stays neutral until low, then takes over. Existing users keep their current style; anyone on the retired Quiet style moves to Alert only, its closest match. |
 | Fill the tab strip to the battery level | The gauge: the strip fills to your charge level with a bright leading edge, and a thin ten-cell meter line runs along the top edge, where it stays visible even when the fill is short. Turn off for an even tint across the whole strip. |
 | Flash when the battery drops to 20% and 10% | A one-second brighter flash of the tab strip and toolbar. Also off when the system's "reduce motion" setting is on. |
-| Full-screen notifications | Off by default. **Critical** warns at 10% or 30 minutes left. **20% + 10%** also warns at 20% or 60 minutes left. Firefox asks for the optional notifications permission only when you turn this on. |
+| Full-screen notifications | Off by default. **Critical** warns at 10% or 30 minutes left. **20% + 10%** also warns at 20% or 60 minutes left. Firefox asks for the optional notifications permission only when you turn this on. Critical repeats every 15 minutes while it lasts; clicking the notification snoozes it for 30 minutes; plugging in resets everything. |
 | Show percentage on the toolbar button | Adds the number as a badge on the button. |
 | Tint Firefox with the battery colour | Turn off to pause the tint. The button and popup keep showing the battery. |
 
