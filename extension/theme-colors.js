@@ -353,7 +353,7 @@
   const GAUGE_GAP = 0.16;     // gap between cells, in percent of the window width (2px at 1250px)
   // Part of every file name. Firefox keeps theme images cached across an
   // extension update, so bump this whenever gaugeSvg changes what it draws.
-  const GAUGE_REV = "r8";
+  const GAUGE_REV = "r9";
   const PULSE_AT = [20, 10];  // flash once when the battery drops through these
 
   const quantize = (percentage) =>
@@ -384,15 +384,18 @@
   // discrete bands (healthy/watch/low/critical), blue while charging at a
   // safe level, and the actual level colour while held or charging from low.
   // A white/grey rail read as window decoration in prototype testing.
+  // Light-mode colours are darkened (same hue and chroma) until they stand
+  // out at least 3:1 against every strip tint they can sit on, every level,
+  // palette and intensity (test/gauge-contrast.test.js).
   function railColour(level, dark, palette, charging) {
-    if (charging && level >= 30) return dark ? "#4da3ff" : "#0060df";
+    if (charging && level >= 30) return dark ? "#4da3ff" : "#0052c1";
     const band = level > 50 ? 0 : level > 20 ? 1 : level > 10 ? 2 : 3;
     const classic = dark
       ? ["#2fd673", "#ffb02e", "#ff7a29", "#ff4545"]
-      : ["#128a43", "#b96a00", "#d35400", "#c81e1e"];
+      : ["#007033", "#834900", "#873200", "#9a0009"];
     const cvd = dark
       ? ["#cfc8b8", "#ffb02e", "#ff7a29", "#ff5a36"]
-      : ["#6b6252", "#b96a00", "#d35400", "#c2410c"];
+      : ["#675e4e", "#834900", "#873200", "#962d00"];
     return (palette === "cvd" ? cvd : classic)[band];
   }
 
