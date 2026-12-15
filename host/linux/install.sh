@@ -7,25 +7,28 @@
 # mozilla.org looks, and also where the desktop looks on behalf of a Snap
 # Firefox (which cannot start a helper itself and asks the desktop portal to).
 #
+# Zen Browser installed natively reads the same ~/.mozilla folder (Zen issue
+# #10622; not tested by this project).
+#
 # A Flatpak Firefox (org.mozilla.firefox from Flathub) sees neither of those
 # folders: its ~/.mozilla is really ~/.var/app/org.mozilla.firefox/.mozilla,
 # and it starts the helper inside its own sandbox. When one is detected, a
 # second copy of the script and manifest goes there:
 #   ~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts/
+# A Flatpak Zen (app.zen_browser.zen) gets the same treatment under its own
+# app id. That folder follows Flatpak Firefox's layout and is untested.
 # No sandbox permission is changed; reading the battery needs none.
 
 set -e
 
 NAME="com.williamricchiuti.batterytheme"
-FLATPAK_APP="org.mozilla.firefox"
+# Flatpak builds that get their own copy, as "<app id>:<name>".
+FLATPAK_APPS="org.mozilla.firefox:Firefox app.zen_browser.zen:Zen"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/battery-theme"
 MANIFEST_DIR="$HOME/.mozilla/native-messaging-hosts"
 MANIFEST="$MANIFEST_DIR/$NAME.json"
-# Flatpak keeps per-app data in ~/.var/app/<id> (not configurable).
-FLATPAK_DATA="$HOME/.var/app/$FLATPAK_APP"
-FLATPAK_DIR="$FLATPAK_DATA/.mozilla/native-messaging-hosts"
 
 # install_host <script dir> <manifest dir>
 install_host() {
@@ -48,10 +51,12 @@ install_host() {
 JSON
 }
 
-has_flatpak_firefox() {
-    [ -d "$FLATPAK_DATA" ] && return 0
+# has_flatpak <app id>. Flatpak keeps per-app data in ~/.var/app/<id> (not
+# configurable), which exists once the app has run.
+has_flatpak() {
+    [ -d "$HOME/.var/app/$1" ] && return 0
     command -v flatpak >/dev/null 2>&1 || return 1
-    flatpak info "$FLATPAK_APP" >/dev/null 2>&1
+    flatpak info "$1" >/dev/null 2>&1
 }
 
 has_snap_firefox() {
@@ -65,17 +70,24 @@ echo "Installed:"
 echo "  Script:   $HOST_DIR/battery-host.sh"
 echo "  Manifest: $MANIFEST"
 
-if has_flatpak_firefox; then
-    install_host "$FLATPAK_DIR" "$FLATPAK_DIR"
+for entry in $FLATPAK_APPS; do
+    app="${entry%%:*}" browser="${entry#*:}"
+    has_flatpak "$app" || continue
+    dir="$HOME/.var/app/$app/.mozilla/native-messaging-hosts"
+    install_host "$dir" "$dir"
     echo ""
-    echo "Flatpak Firefox found, so a second copy was installed where it looks:"
-    echo "  Script:   $FLATPAK_DIR/battery-host.sh"
-    echo "  Manifest: $FLATPAK_DIR/$NAME.json"
-    echo "  The helper runs inside Firefox's sandbox. It can read the battery"
+    echo "Flatpak $browser found, so a second copy was installed where it looks:"
+    echo "  Script:   $dir/battery-host.sh"
+    echo "  Manifest: $dir/$NAME.json"
+    echo "  The helper runs inside $browser's sandbox. It can read the battery"
     echo "  there, and no Flatpak permission was changed or is needed. It cannot"
     echo "  see the desktop's power-saver setting from in there; light and dark"
-    echo "  still follow the system, because Firefox itself reports that."
-fi
+    echo "  still follow the system, because $browser itself reports that."
+    if [ "$browser" = Zen ]; then
+        echo "  This project has not tested Flatpak Zen. If the popup says the"
+        echo "  helper is not connected, please open an issue."
+    fi
+done
 
 if has_snap_firefox; then
     echo ""

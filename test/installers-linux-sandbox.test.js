@@ -127,7 +127,7 @@ test("the installer only ever asks flatpak and snap questions; it never changes 
   assert.strictEqual(install(home, bin).status, 0);
   assert.strictEqual(uninstall(home, bin).status, 0);
   const seen = calls(bin).trim().split("\n");
-  assert.deepStrictEqual(seen, ["flatpak info org.mozilla.firefox", "snap list firefox"]);
+  assert.deepStrictEqual(seen, ["flatpak info org.mozilla.firefox", "flatpak info app.zen_browser.zen", "snap list firefox"]);
 });
 
 test("Snap Firefox: nothing extra is installed, and the user is told about the permission dialog and the limits", () => {
@@ -160,6 +160,35 @@ test("snap present but Firefox is not a snap: no Snap message", () => {
   const r = install(home, fakeBin({ snap: "exit 1" }));
   assert.strictEqual(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /Snap/);
+});
+
+const zenFlatpakData = (home) => path.join(home, ".var", "app", "app.zen_browser.zen");
+const zenFlatpakDir = (home) => path.join(zenFlatpakData(home), ".mozilla", "native-messaging-hosts");
+const zenFlatpak = (home) => ({
+  script: path.join(zenFlatpakDir(home), "battery-host.sh"),
+  manifest: path.join(zenFlatpakDir(home), `${NAME}.json`),
+});
+
+test("Flatpak Zen: a copy goes under its own app id, and the user is told it is untested", () => {
+  for (const setup of ["command", "folder"]) {
+    const home = tmp("bt-home-");
+    let bin = fakeBin();
+    if (setup === "command") bin = fakeBin({ flatpak: '[ "$1" = info ] && [ "$2" = app.zen_browser.zen ]' });
+    else fs.mkdirSync(zenFlatpakData(home), { recursive: true });
+
+    const r = install(home, bin);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assertInstalled(regular(home));
+    assertInstalled(zenFlatpak(home));
+    assert.ok(!fs.existsSync(flatpakDir(home)), `(${setup}) no Flatpak Firefox copy`);
+    assert.match(r.stdout, /Flatpak Zen found/);
+    assert.match(r.stdout, /not tested Flatpak Zen/);
+    assert.doesNotMatch(r.stdout, /Flatpak Firefox found/);
+    assert.ok(r.stdout.includes(zenFlatpak(home).manifest), "says where the Zen copy went");
+
+    assert.strictEqual(uninstall(home, bin).status, 0);
+    assert.ok(!fs.existsSync(zenFlatpak(home).script) && !fs.existsSync(zenFlatpak(home).manifest), `(${setup}) uninstall removes the Zen copy`);
+  }
 });
 
 test("both Flatpak and Snap Firefox: both are handled in one run", () => {

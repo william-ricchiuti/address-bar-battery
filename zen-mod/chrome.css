@@ -1,0 +1,39 @@
+/* Battery Theme for Zen: paints Zen's window with the colours and gauge that
+   the Battery Theme add-on sets. Needs the add-on and, in about:config,
+   zen.theme.disable-lightweight = false. Without that pref Firefox never sets
+   the --lwt-* values, :root never gets [lwtheme], and nothing here applies. */
+
+/* The window frame: Zen draws its workspace gradient on this layer, behind
+   the sidebar and around the web page. The battery colour replaces it unless
+   the "keep Zen's colours" setting is on. (Written as "not" so that the
+   default, an unset pref, means on: that also holds when this file is used as
+   a plain userChrome.css, where Zen never writes the setting's default.) */
+@media not -moz-pref("battery-theme.zen.keep-zen-frame") {
+  :root[lwtheme] #zen-browser-background {
+    background-color: var(--lwt-accent-color) !important;
+
+    &::before,
+    &::after {
+      opacity: 0 !important;
+    }
+  }
+
+  /* Compact mode: the sidebar floats over the page on its own background. */
+  :root[lwtheme][zen-compact-mode="true"] #navigator-toolbox {
+    background-color: var(--lwt-accent-color) !important;
+  }
+}
+
+/* The gauge (the add-on's level meter). By default it is a strip along the
+   top of the sidebar; "sidebar" spreads it over the whole sidebar, the way it
+   covers the whole tab strip in Firefox. */
+:root[lwtheme]:not(:has(#theme-Battery-Theme[battery-theme-zen-gauge="off"])) #navigator-toolbox {
+  background-image: var(--lwt-additional-images) !important;
+  background-position: left top !important;
+  background-repeat: no-repeat !important;
+  background-size: 100% 8px !important;
+}
+
+:root[lwtheme]:has(#theme-Battery-Theme[battery-theme-zen-gauge="sidebar"]) #navigator-toolbox {
+  background-size: 100% 100% !important;
+}

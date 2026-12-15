@@ -352,11 +352,32 @@ async function launch(opts = {}) {
   return b;
 }
 
+// The build's platform.ini / application.ini sit next to the binary, or in
+// Contents/Resources on macOS.
+function readIni(firefox, name) {
+  const dir = path.dirname(firefox);
+  for (const p of [path.join(dir, name), path.join(dir, "..", "Resources", name)]) {
+    try {
+      return fs.readFileSync(p, "utf8");
+    } catch {}
+  }
+  return "";
+}
+
+// The Gecko version. Forks such as Zen print their own version number for
+// --version (Zen 1.24 is Gecko 160), so read platform.ini's Milestone first.
 function firefoxVersion(firefox = findFirefox()) {
   if (!firefox) return null;
+  const milestone = (readIni(firefox, "platform.ini").match(/^Milestone=(\d+)\.\S*/m) || [])[1];
   const out = spawnSync(firefox, ["--version"], { encoding: "utf8" }).stdout || "";
+  if (milestone) return { major: Number(milestone), text: out.trim() };
   const m = out.match(/(\d+)\.(\d+)/);
   return m ? { major: Number(m[1]), text: out.trim() } : null;
 }
 
-module.exports = { launch, findFirefox, firefoxVersion, sleep, ROOT, ADDON_ID, HOST_NAME, BUTTON_ID };
+// True when the browser under test is Zen (application.ini Name=Zen).
+function isZen(firefox = findFirefox()) {
+  return !!firefox && /^Name=Zen\s*$/m.test(readIni(firefox, "application.ini"));
+}
+
+module.exports = { launch, findFirefox, firefoxVersion, isZen, sleep, ROOT, ADDON_ID, HOST_NAME, BUTTON_ID };

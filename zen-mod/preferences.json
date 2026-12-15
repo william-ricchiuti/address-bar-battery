@@ -1,0 +1,19 @@
+[
+  {
+    "property": "battery-theme.zen.keep-zen-frame",
+    "label": "Keep Zen's own window colours (gauge only)",
+    "type": "checkbox",
+    "defaultValue": false
+  },
+  {
+    "property": "battery-theme.zen.gauge",
+    "label": "Battery gauge",
+    "type": "dropdown",
+    "defaultValue": "strip",
+    "options": [
+      { "label": "Strip along the top of the sidebar", "value": "strip" },
+      { "label": "Whole sidebar", "value": "sidebar" },
+      { "label": "Off", "value": "off" }
+    ]
+  }
+]

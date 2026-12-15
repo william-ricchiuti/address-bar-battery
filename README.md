@@ -68,6 +68,15 @@ bash userChrome/install-userchrome.sh
 
 Then set `toolkit.legacyUserProfileCustomizations.stylesheets` to `true` in `about:config` and restart Firefox. The installer never overwrites an existing `userChrome.css`; it backs it up and adds one `@import` line. If you have more than one Firefox installed (say Firefox and Developer Edition) it asks which; `--all` does every one. Details are in `userChrome/README.md`.
 
+## Zen Browser
+
+The helper and the add-on work in Zen as they are (the helper installer covers Zen, including a Flatpak Zen on Linux), and the battery button sits at the top of Zen's sidebar. But Zen ignores extension themes, so on its own nothing changes colour. Two extra steps fix that:
+
+1. In `about:config`, set `zen.theme.disable-lightweight` to `false`. Zen's own look doesn't change; it just lets the add-on's colours reach the window.
+2. Add the companion mod in `zen-mod/`, which paints Zen's window frame in the battery colour and draws the gauge along the top of the sidebar. Until it is in Zen's mod store, you can use `zen-mod/chrome.css` as your Zen profile's `chrome/userChrome.css` (and set `toolkit.legacyUserProfileCustomizations.stylesheets` to `true`). That route hasn't been tested yet.
+
+Tested on Zen 1.24.3b on macOS. Details, screenshots and what isn't verified yet (Linux, Windows) are in `docs/zen-feasibility.md`.
+
 ## Uninstall
 
 ```bash
