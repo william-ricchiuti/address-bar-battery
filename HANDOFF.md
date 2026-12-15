@@ -30,9 +30,9 @@ install.sh                 one entry point for macOS and Linux, also works piped
 test/                      unit tests (node --test)
 test/e2e/                  end-to-end tests that drive a real Firefox
 test/docker/linux.sh       runs everything on Linux in Docker
-tools/                     build-gauge.js, check-zip.js, shoot.js (screenshots)
+tools/                     build-gauge.js, check-zip.js, shoot.js (screenshots), test-summary.js (CI pass/skip/fail)
 docs/amo-listing.md        store listing text and reviewer notes
-docs/ci/github-actions.yml proposed CI, NOT active (see "CI")
+.github/workflows/ci.yml  CI: gates PRs and main (see "CI")
 preview.html               every colour state, as a mock-up
 ```
 
@@ -122,9 +122,9 @@ All in `extension/theme-colors.js`; `preview.html` shows every state.
 
 | Command | What it runs |
 | --- | --- |
-| `npm test` | 97 unit tests: helpers against fake batteries, installers against throwaway homes, colour model, snapshot, colour-blind simulation, package promises. Windows helper tests need Docker or PowerShell and skip without. |
+| `npm test` | 101 unit tests: helpers against fake batteries, installers against throwaway homes, colour model, snapshot, colour-blind simulation, package promises, the CI summary tool. Windows helper tests need Docker or PowerShell and skip without. |
 | `npm run test:e2e` | 21 end-to-end tests in a real Firefox (`FIREFOX_BIN` picks the build); two skip by default (Windows-only, and right-to-left without a language pack). |
-| `npm run check` | `npm test` + web-ext lint + `check:zip`. |
+| `npm run check` | `npm test` + web-ext lint + `check:zip` (run `npm ci` once first for the pinned web-ext). |
 | `npm run check:zip` | Builds the store zip and checks it holds exactly `extension/`. |
 | `npm run check:shell` | shellcheck + `bash -n` with the stock bash. |
 | `npm run check:all` | All of the above. |
@@ -152,7 +152,34 @@ Right-to-left needs Mozilla's Arabic language pack for the exact Firefox version
 
 ## CI
 
-`docs/ci/github-actions.yml` is a proposal. GitHub does not run it from there. To turn it on, copy it to `.github/workflows/ci.yml` and push. Its Windows job would be the first real run of the Windows helper, `install.bat`, `uninstall.bat` and `test/e2e/windows-helper.e2e.js`; expect to fix things on that first run.
+`.github/workflows/ci.yml` (activated 2026-12-14, Package 0; moved from `docs/ci/github-actions.yml`). Runs on every pull request, every push to `main`, and by hand.
+
+| Job | Runs on | What it gates |
+| --- | --- | --- |
+| `unit` | ubuntu-24.04, macos-15 | `npm ci`, unit tests, web-ext lint, `check:zip`; shellcheck on Linux, stock bash 3.2 parse on macOS |
+| `e2e` | Linux current release, Linux 140.0esr, macOS preinstalled Firefox | the real-Firefox suite (`test/e2e/*.e2e.js`) |
+| `windows` | windows-2025 | **not a gate**: only when started by hand with the `windows` box ticked. Would be the first real run of the Windows helper, `install.bat`, `uninstall.bat` and `test/e2e/windows-helper.e2e.js`; expect to fix things on that first run. |
+
+- Every test step writes a TAP report and `tools/test-summary.js` turns it into "N passed, M skipped, K failed" in the job summary, lists each skipped test with its reason, and fails the job on any failure, cancellation, unfinished report, or a run with fewer tests than expected (`--min-tests`). Skipped is never reported as passed.
+- The RTL test needs Mozilla's Arabic language pack for the exact Firefox version. If the download fails the job warns ("RTL not tested") and the summary lists the RTL test as skipped.
+- **Tool pinning.** web-ext is an exact `devDependency` (8.10.0, the version `npx web-ext@8` was resolving to) with `package-lock.json`; CI installs it with `npm ci`, `check-zip.js` uses the local binary, and `engines` asks for Node 22+. It is a development tool only: nothing from `node_modules` enters the store zip (`check:zip` proves the zip is exactly `extension/`). `npm audit` reports advisories in web-ext 8's own dependency tree (dev tooling, never shipped); the fix is web-ext 10, a major upgrade left as a separate decision.
+- Not covered by CI: Linux 153 ESR, beta/Developer Edition/Nightly, Flatpak, Snap, real batteries, signed-XPI install/update, Windows (manual job only).
+
+### Baseline (2026-12-14, main `5f6bfe0`, 1.9.0, before CI changes)
+
+Measured on this Mac (Node 22.22.3, Docker running, so the Windows PowerShell helper tests ran in a container instead of skipping):
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 97 passed, 0 skipped, 0 failed |
+| `npm run lint` (web-ext 8.10.0) | 0 errors, 0 notices, 0 warnings |
+| `npm run check:zip` | `battery_theme-1.9.0.zip`, 63 files, 55,000 bytes, matches `extension/` |
+| `npm run check:shell` | pass |
+| `npm run test:e2e`, Firefox 162.0 release (copied app, throwaway profile) | 19 passed, 2 skipped (RTL without language pack; Windows-only), 0 failed |
+
+Without Docker or PowerShell, 17 of the unit tests (the Windows helper tests) skip; the 2026-12-14 audit recorded 80 passed / 17 skipped on a Linux VM for this reason. The plan's "83 pass / 17 Windows skips; e2e 15 pass / 1 RTL skip" refers to the `prototype/ambient-fullscreen` branch, which is not in this repository's refs.
+
+After Package 0 (branch `test/ci-baseline`), same machine: unit 101 passed, 0 skipped, 0 failed (4 new tests for `tools/test-summary.js`); lint 0/0/0; zip unchanged; shell pass; e2e on Firefox 162.0 19 passed, 2 skipped (same two), 0 failed, run through the CI reporters and `test-summary.js`. Nothing under `extension/` or `host/` changed.
 
 ## Performance (measured 2026-11-20, this Mac unless noted)
 

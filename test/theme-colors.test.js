@@ -257,10 +257,10 @@ test("gauge: theme points at an image that exists and matches the generator; off
   // One file per level; the fragment picks dark (none), light, right-to-left, or both.
   const on = C.buildTheme(state(61), null);
   const image = (st, opts) => C.buildTheme(st, null, opts).theme.images.additional_backgrounds[0];
-  assert.strictEqual(image(state(61)), "gauge/r8-62.svg");
-  assert.strictEqual(image(state(61, "battery", false)), "gauge/r8-62.svg#l");
-  assert.strictEqual(image(state(61), { rtl: true }), "gauge/r8-62.svg#r");
-  assert.strictEqual(image(state(61, "battery", false), { rtl: true }), "gauge/r8-62.svg#lr");
+  assert.strictEqual(image(state(61)), "gauge/r9-62.svg");
+  assert.strictEqual(image(state(61, "battery", false)), "gauge/r9-62.svg#l");
+  assert.strictEqual(image(state(61), { rtl: true }), "gauge/r9-62.svg#r");
+  assert.strictEqual(image(state(61, "battery", false), { rtl: true }), "gauge/r9-62.svg#lr");
   assert.strictEqual(C.buildTheme(state(0), null).gauge.level, 0);
   assert.strictEqual(C.buildTheme(state(100), null).gauge.level, 100);
   assert.strictEqual(on.theme.properties.backgrounds_area, "top_toolbars");

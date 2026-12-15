@@ -31,8 +31,13 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =
   e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "bt-zip-"));
-const npx = process.platform === "win32" ? "npx.cmd" : "npx";
-execFileSync(npx, ["--yes", "web-ext@8", "build", "--source-dir", EXT, "--artifacts-dir", out, "--overwrite-dest"],
+// The web-ext pinned in package.json/package-lock.json, never a floating npx download.
+const webExt = path.join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "web-ext.cmd" : "web-ext");
+if (!fs.existsSync(webExt)) {
+  console.error("web-ext is not installed. Run `npm ci` first (it is pinned in package-lock.json).");
+  process.exit(1);
+}
+execFileSync(webExt, ["build", "--source-dir", EXT, "--artifacts-dir", out, "--overwrite-dest"],
   { stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
 const zip = fs.readdirSync(out).find((f) => f.endsWith(".zip"));
 const buf = fs.readFileSync(path.join(out, zip));
