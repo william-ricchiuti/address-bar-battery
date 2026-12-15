@@ -58,6 +58,32 @@ test("a fresh install starts in the Address bar style with the badge on", { skip
   });
 });
 
+test("an update keeps the user's style, and never seeds Address bar over an existing install", { skip }, async () => {
+  await withBrowser({ install: false, prefs: { "ui.systemUsesDarkTheme": 1 } }, async (b) => {
+    const s = b.setState({ percentage: 42 });
+    await b.install();
+    await b.setSettings({ style: "alert", badge: false });
+    await b.waitForTheme((t) => t.frame === rgb(C.buildTheme({ dark: true, ...s }, { style: "alert" }).raw.frame), "Alert only");
+    // Reinstalling the add-on in place is an update (onInstalled reason "update").
+    await b.client.send("WebDriver:Navigate", { url: "about:blank" });
+    await b.install();
+    await sleep(2500);
+    const { settings } = await b.inExtensionPage(`const done = arguments[0]; browser.storage.local.get("settings").then(done);`);
+    assert.strictEqual(settings.style, "alert", "style kept");
+    assert.strictEqual(settings.badge, false, "badge setting kept");
+
+    // An existing install with no stored settings at all (it never changed
+    // one) updates to the old default, Gauge, not to the fresh-install seed.
+    await b.inExtensionPage(`const done = arguments[0]; browser.storage.local.remove("settings").then(() => done(1));`);
+    await b.client.send("WebDriver:Navigate", { url: "about:blank" });
+    await b.install();
+    await sleep(2500);
+    const after = await b.inExtensionPage(`const done = arguments[0]; browser.storage.local.get("settings").then(done);`);
+    assert.strictEqual(after.settings, undefined, "nothing seeded on update");
+    await b.waitForTheme((t) => t.frame === rgb(C.buildTheme({ dark: true, ...s }, { style: "vivid" }).raw.frame) && t.gauge, "Gauge, the default for existing installs");
+  });
+});
+
 test("a battery reading themes the real browser window (Gauge style)", { skip }, async () => {
   await withBrowser({ prefs: { "ui.systemUsesDarkTheme": 1 } }, async (b) => {
     const state = b.setState({ percentage: 42 });
