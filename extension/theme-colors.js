@@ -257,11 +257,6 @@
   // charge limit, or net drain can still leave the user in trouble. Short
   // time remaining and Low Power Mode raise urgency earlier.
   function urgency(state, rawSettings) {
-    const settings = normalizeSettings(rawSettings);
-    if (settings.style === "vivid") {
-      if (powerKind(state) !== "battery") return 0;
-      return smoothstep((50 - state.percentage) / 40);
-    }
     if (state.charged) return 0;
     const kind = powerKind(state);
     let u = kind === "battery"
@@ -292,14 +287,10 @@
     const settings = normalizeSettings(rawSettings);
     const palette = PALETTES[settings.palette];
     const kind = powerKind(state);
-    if (settings.style === "vivid") {
-      if (kind === "charging") return palette.charging.slice();
-      return interpolateStops(palette.battery, kind === "ac" ? 100 : state.percentage);
-    }
     if (state.charged) return interpolateStops(palette.battery, 100);
     if (kind === "charging" && state.percentage >= 30) return palette.charging.slice();
-    // Address bar / Alert only: plugged in but not charging, or charging from low,
-    // shows the actual level colour. Held 80% is calm; held 5% is red.
+    // Plugged in but not charging, or charging from low, shows the actual
+    // level colour: held 80% is calm, 5% on a charger is still red.
     return interpolateStops(palette.battery, state.percentage);
   }
 
@@ -324,7 +315,7 @@
   function describeState(state) {
     let status = "On battery";
     if (state.charged) status = "Fully charged";
-    else if (state.charging) status = "Charging";
+    else if (state.charging) status = state.percentage >= 99 ? "Finishing charge" : "Charging";
     else if (state.on_ac) status = "Plugged in, not charging";
     let time = null;
     if (typeof state.minutes_remaining === "number") {

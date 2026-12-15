@@ -24,7 +24,7 @@ Needs Firefox 140 or later. Right-to-left Firefox (Arabic, Hebrew, Persian…) g
 ### 1. The helper (macOS and Linux)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/battery-theme/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash
 ```
 
 That downloads two small scripts for your system and installs them for your user only; no `sudo`. If you'd rather read the code first, download or clone this repository and run `bash install.sh` inside it.
@@ -41,7 +41,7 @@ Click the battery button in the toolbar to see the percentage, time remaining an
 
 | Setting | What it does |
 | --- | --- |
-| Colours | **Green to red**, or **Colour-blind safe** (neutral to orange). Charging is blue in both. |
+| Colours | **Green to red**, or **Colour-blind safe** (neutral to orange). Charging is blue in both, from 30%; below that, or plugged in but not charging, you see the actual level's colour, so a nearly empty battery on a charger still looks urgent. |
 | Appearance | Follow the system's light/dark mode, or force one. Following the system works on every OS and switches as soon as the system does (on Firefox 140 ESR, within a minute). |
 | Tint strength | How strongly the battery colour tints the browser. |
 | Style | **Address bar** (default for new installs) keeps the chrome neutral and tints the address field with your charge. **Gauge** is the older vivid style: the tab strip fills to the level, colour at every level and a solid battery-coloured active tab. **Alert only** stays neutral until low, then takes over. Existing users keep their current style; anyone on the retired Quiet style moves to Alert only, its closest match. |
@@ -76,7 +76,7 @@ Then set `toolkit.legacyUserProfileCustomizations.stylesheets` to `true` in `abo
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/battery-theme/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash -s -- --uninstall
 ```
 
 (or `bash install.sh --uninstall` from a copy of the project)
