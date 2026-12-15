@@ -624,6 +624,52 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Full-screen notifications (optional permission)
+  // ---------------------------------------------------------------------------
+  // One step of the notification state machine, as a pure function so it can
+  // be tested. `notified` remembers when each band last fired ({ low,
+  // critical, snoozeUntil } as timestamps). Returns the band to notify about
+  // now ("low" | "critical" | null) and the record to keep.
+  //
+  //   critical  10% or less, or 30 minutes or less left. Repeats every 15
+  //             minutes while it lasts, unless a click snoozed it (30 min).
+  //   low       "20% + 10%" mode only: 20% or less, or 60 minutes or less.
+  //             Once per discharge.
+  // A band is only re-armed once the battery is clearly out of it (above 15% /
+  // 25% and more than 45 / 75 minutes left), so a reading that wobbles on a
+  // boundary, or a high level with little time left, does not fire again on
+  // every message. Plugging in clears everything, snooze included.
+  const NOTIFY_REPEAT_MS = 15 * 60 * 1000;
+  const NOTIFY_SNOOZE_MS = 30 * 60 * 1000;
+
+  function notifyStep({ mode, state, notified, now }) {
+    const rec = { ...(notified || {}) };
+    if (state.on_ac || state.charging || state.charged) return { band: null, notified: {} };
+    if (mode !== "critical" && mode !== "thresholds") return { band: null, notified: rec };
+    const mins = Number.isInteger(state.minutes_remaining) ? state.minutes_remaining : null;
+    const clearOf = (pct, minutes) => state.percentage > pct && (mins === null || mins > minutes);
+    if (clearOf(25, 75)) delete rec.low;
+    if (clearOf(15, 45)) delete rec.critical;
+    const criticalDue = state.percentage <= 10 || (mins !== null && mins <= 30);
+    const lowDue = mode === "thresholds" && (state.percentage <= 20 || (mins !== null && mins <= 60));
+    const has = (k) => typeof rec[k] === "number";
+    const snoozed = has("snoozeUntil") && now < rec.snoozeUntil;
+    let band = null;
+    if (criticalDue) {
+      if (!snoozed && (!has("critical") || now - rec.critical >= NOTIFY_REPEAT_MS)) band = "critical";
+    } else if (lowDue && !has("low")) band = "low";
+    if (band) {
+      rec[band] = now;
+      if (band === "critical" && !has("low")) rec.low = now; // no "low" after a critical
+    }
+    return { band, notified: rec };
+  }
+
+  function snoozeNotified(notified, now) {
+    return { ...(notified || {}), snoozeUntil: now + NOTIFY_SNOOZE_MS };
+  }
+
+  // ---------------------------------------------------------------------------
   // Helper messages (protocol v1)
   // ---------------------------------------------------------------------------
   // Turns a message from the helper into a fixed shape, so nothing else in the
@@ -682,6 +728,10 @@
 
   return {
     normalizeMessage,
+    notifyStep,
+    snoozeNotified,
+    NOTIFY_REPEAT_MS,
+    NOTIFY_SNOOZE_MS,
     DEFAULT_SETTINGS,
     PALETTES,
     MIN_CONTRAST,

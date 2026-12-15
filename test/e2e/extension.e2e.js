@@ -252,6 +252,21 @@ test("an older helper without a heartbeat is never restarted for being quiet", {
   });
 });
 
+test("notifications on but permission not granted: nothing is shown or recorded as shown", { skip }, async () => {
+  await withBrowser({}, async (b) => {
+    b.setState({ percentage: 40 });
+    await b.setSettings({ notify: "critical" }); // as if granted once and later revoked
+    await sleep(1000);
+    b.setState({ percentage: 8, minutes_remaining: 20 });
+    await b.waitForTheme((t) => t.frame === rgb(expected({ percentage: 8, minutes_remaining: 20 }).raw.frame), "8%");
+    await sleep(1000);
+    const perms = await b.inExtensionPage(`const done = arguments[0]; browser.permissions.getAll().then((p) => done(p.permissions));`);
+    assert.ok(!perms.includes("notifications"), "permission not granted");
+    const { notified } = await b.session();
+    assert.ok(!notified || typeof notified.critical !== "number", `a warning that was never shown is not recorded: ${JSON.stringify(notified)}`);
+  });
+});
+
 test("pause hands the theme back; another theme is painted over while active", { skip }, async () => {
   await withBrowser({}, async (b) => {
     const s = b.setState({ percentage: 70 });

@@ -56,7 +56,7 @@ preview.html               every colour state, as a mock-up
 - **Stuck helper** (sent `hb`, then silent for more than two heartbeats plus 30s): restarted. Its last reading stays until the new helper speaks; a silent new helper shows "not connected" after 8s. Checked by a timer and by the watchdog alarm.
 - A theme that Firefox fails to apply is not recorded as painted, so the next reading paints again.
 
-## The gauge (redrawn in 1.9, `GAUGE_REV` r6)
+## The gauge (redrawn in 1.9; coloured rail and light-mode contrast in 2.0, `GAUGE_REV` r9)
 
 Two parts, both in the generated image (`gaugeSvg` in `theme-colors.js`):
 
@@ -192,6 +192,20 @@ After Package 0 (branch `test/ci-baseline`), same machine: unit 101 passed, 0 sk
 | Firefox idle CPU with the extension | no measurable difference from without it (2.0-2.8 CPU-seconds per minute either way) | same |
 
 A steady battery sends nothing and repaints nothing; a 2% step costs exactly one repaint (end-to-end tested).
+
+## Full-screen notifications
+
+Optional, off by default; the `notifications` permission is requested only from the popup when the user picks a mode. The decision is `notifyStep` in `theme-colors.js` (pure, tested in `test/notifications.test.js`); `background.js` only shows the notification and keeps the record in `storage.session.notified`.
+
+- **Critical**: 10% or less, or 30 minutes or less left. Repeats every 15 minutes while it lasts. A click on the notification snoozes repeats for 30 minutes; a notification closing by itself does not.
+- **20% + 10%** adds **low**: 20% or less, or 60 minutes or less, once per discharge.
+- A band re-arms only once clearly out of it (above 15% / 25% *and* more than 45 / 75 minutes left). Before 2.0 a high level with little time left (heavy load) re-fired critical on every reading; fixed and tested.
+- Plugging in clears everything, snooze included. A band is recorded as notified only once a notification was really shown, so granting the permission later still gets the next warning.
+- macOS native full screen keeps Firefox's toolbar visible by default, so the theme stays on screen there; notifications are for video full screen and hidden toolbars. The `userChrome/battery-fullscreen.css` companion stays a documented experiment until checked on a real MacBook (Hide Toolbars on/off, hover reveal, vertical tabs, light/dark, exit restore).
+
+## Address-field fill experiment (2026-12-15: killed)
+
+Question: could a translucent `toolbar_field` over a hard-stop gradient image make the address field look *filled* to the battery level? Tested in real Firefox 162 at 1280 and 900 px wide (percentage-based SVG, like the gauge). Result: theme images are placed relative to the whole toolbar, while the field spans about 18% to 81% of the window, and that span moves with window width and with the buttons a user adds. At 82% the field looked 100% full, at 15% it looked empty; only near 50% was it right. That is the plan's first kill criterion (fill endpoint visibly wrong against the badge). The fill also paints the whole top bar, which undoes Address bar's neutral chrome. No branch was kept. The listing keeps "tints with your charge" and never promises a proportional fill inside the field.
 
 ## The tab-border constraint
 
