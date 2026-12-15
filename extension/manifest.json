@@ -1,44 +1,44 @@
 {
-  "manifest_version": 3,
-  "name": "Address Bar Battery",
-  "version": "1.10.0",
-  "description": "Your address bar becomes your battery gauge: it tints green, amber, orange or blue with your charge, exact percentage on the toolbar button. Needs a small helper script.",
-  "permissions": [
-    "theme",
-    "nativeMessaging",
-    "alarms",
-    "storage"
-  ],
-  "optional_permissions": [
-    "notifications"
-  ],
-  "background": {
-    "scripts": [
-      "theme-colors.js",
-      "background.js"
-    ]
-  },
-  "action": {
-    "default_title": "Address Bar Battery",
-    "default_popup": "popup.html",
-    "default_icon": "icons/toolbar.svg",
-    "default_area": "navbar"
-  },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "battery-theme@willy.dev",
-      "strict_min_version": "140.0",
-      "data_collection_permissions": {
-        "required": [
-          "none"
+    "manifest_version": 3,
+    "name": "Address Bar Battery",
+    "version": "1.10.0",
+    "description": "Your address bar becomes your battery gauge: it tints green, amber, orange or blue with your charge, exact percentage on the toolbar button. Needs a small helper script.",
+    "permissions": [
+        "theme",
+        "nativeMessaging",
+        "alarms",
+        "storage"
+    ],
+    "optional_permissions": [
+        "notifications"
+    ],
+    "background": {
+        "scripts": [
+            "theme-colors.js",
+            "background.js"
         ]
-      }
-    }
-  },
-  "icons": {
-    "48": "icons/icon.svg",
-    "96": "icons/icon.svg"
-  },
-  "homepage_url": "https://github.com/william-ricchiuti/battery-theme#install",
-  "author": "William Ricchiuti"
+    },
+    "action": {
+        "default_title": "Address Bar Battery",
+        "default_popup": "popup.html",
+        "default_icon": "icons/toolbar.svg",
+        "default_area": "navbar"
+    },
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "battery-theme@willy.dev",
+            "strict_min_version": "140.0",
+            "data_collection_permissions": {
+                "required": [
+                    "none"
+                ]
+            }
+        }
+    },
+    "icons": {
+        "48": "icons/icon.svg",
+        "96": "icons/icon.svg"
+    },
+    "homepage_url": "https://github.com/william-ricchiuti/battery-theme#install",
+    "author": "William Ricchiuti"
 }
