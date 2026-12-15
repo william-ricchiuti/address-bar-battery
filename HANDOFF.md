@@ -44,7 +44,8 @@ preview.html               every colour state, as a mock-up
    `minutes_remaining` and `dark` may be `null`. A machine with no battery sends `has_battery:false` and `percentage:null`. `hb` (heartbeat seconds, added in 1.10) is an addition within v1: older extensions ignore it, and older helpers without it are never treated as stuck. Later versions may only add fields. Every message goes through `normalizeMessage` (`theme-colors.js`) into a fixed shape first.
 3. **Extension** connects with `connectNative` and paints with `theme.update`. Views: battery (themed), no battery ("-" on the button, user's own theme), helper not connected ("?"), helper too old ("!"). It never paints a made-up level.
 4. **Popup** reads the current view from `storage.session.view` (published by the background on every render) and writes `storage.local.settings`.
-5. **Lifecycle**: MV3 event page. A 1-minute `watchdog` alarm reconnects after a helper failure (5 minutes after 5 failures in a row). What is painted is kept in `storage.session`, so a wake-up does not repaint an unchanged theme.
+5. **Theme manners** (2.0): a theme change that is not ours (checked with `theme.getCurrent()`, not only the event counter) pauses the extension (`settings.enabled = false`, `pausedBy: "theme"` in `storage.local`) without touching the other theme; the popup offers Resume. Within 15 s of a browser start (`runtime.onStartup`) a foreign change is instead painted over, because Firefox re-applies its default theme then. Pausing and disabling restore the user's theme exactly (end-to-end tested against the built-in Dark theme).
+6. **Lifecycle**: MV3 event page. A 1-minute `watchdog` alarm reconnects after a helper failure (5 minutes after 5 failures in a row). What is painted is kept in `storage.session`, so a wake-up does not repaint an unchanged theme.
 
 ### Helper failure handling (all covered by end-to-end tests)
 

@@ -267,7 +267,13 @@ test("notifications on but permission not granted: nothing is shown or recorded 
   });
 });
 
-test("pause hands the theme back; another theme is painted over while active", { skip }, async () => {
+const enableBuiltInTheme = (b, id) => b.chrome(`
+  const [id, done] = arguments;
+  const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+  AddonManager.getAddonByID(id).then((a) => a.enable()).then(() => done(true));`, [id], { async: true });
+const storedLocal = (b) => b.inExtensionPage(`const done = arguments[0]; browser.storage.local.get(["settings", "pausedBy"]).then(done);`);
+
+test("pause hands the theme back; choosing another theme pauses us, and Resume brings ours back", { skip }, async () => {
   await withBrowser({}, async (b) => {
     const s = b.setState({ percentage: 70 });
     const want = rgb(expected(s).raw.frame);
@@ -277,13 +283,49 @@ test("pause hands the theme back; another theme is painted over while active", {
     await b.setSettings({ enabled: true });
     await b.waitForTheme((t) => t.frame === want, "theme back after resume");
 
-    // Someone switches to a built-in theme: we repaint over it.
+    // The user switches to a built-in theme: we step aside, we do not fight.
+    await enableBuiltInTheme(b, "firefox-compact-light@mozilla.org");
+    await sleep(2500);
+    const local = await storedLocal(b);
+    assert.strictEqual(local.settings.enabled, false, "paused itself");
+    assert.strictEqual(local.pausedBy, "theme", "and says why");
+    const t = await b.theme();
+    assert.notStrictEqual(t.frame, want, "the user's theme is on screen, not ours");
+    assert.ok(!t.gauge);
+    await b.openPopup();
+    assert.strictEqual(await b.inPage(`return document.getElementById("pausedForTheme").hidden;`), false, "the popup explains the pause");
+    await b.inPage(`document.getElementById("resume").click();`);
+    await b.waitForTheme((t) => t.frame === want, "Resume brings our theme back");
+    assert.strictEqual((await storedLocal(b)).pausedBy, undefined, "the reason is cleared on resume");
+  });
+});
+
+test("pausing restores the user's own theme exactly", { skip }, async () => {
+  await withBrowser({ install: false }, async (b) => {
+    await enableBuiltInTheme(b, "firefox-compact-dark@mozilla.org");
+    await sleep(1000);
+    const theirs = await b.theme();
+    const s = b.setState({ percentage: 60 });
+    await b.install();
+    await b.setSettings({ style: "vivid" });
+    await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "ours on top");
+    await b.setSettings({ enabled: false });
+    const back = await b.waitForTheme((t) => t.frame === theirs.frame, "their theme back");
+    for (const k of ["frame", "frameInactive", "text", "toolbar", "toolbarText", "field", "fieldBorder", "icons", "sidebar", "paintedSelectedTab", "paintedNavBar"]) {
+      assert.strictEqual(back[k], theirs[k], `${k} restored exactly`);
+    }
+    assert.ok(!back.gauge, "no gauge left behind");
+
+    // Disabling the add-on (about:addons) hands it back exactly too.
+    await b.setSettings({ enabled: true });
+    await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "ours again");
+    await b.client.send("WebDriver:Navigate", { url: "about:blank" });
     await b.chrome(`
-      const done = arguments[arguments.length - 1];
+      const done = arguments[0];
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-      AddonManager.getAddonByID("firefox-compact-light@mozilla.org").then((a) => a.enable()).then(() => done(true));`,
-      [], { async: true });
-    await b.waitForTheme((t) => t.frame === want, "reclaimed after another theme was enabled");
+      AddonManager.getAddonByID("battery-theme@willy.dev").then((a) => a.disable()).then(() => done(true));`, [], { async: true });
+    const off = await b.waitForTheme((t) => t.frame === theirs.frame, "their theme back after disabling");
+    for (const k of ["frame", "toolbar", "field", "paintedSelectedTab", "paintedNavBar"]) assert.strictEqual(off[k], theirs[k], `${k} after disable`);
   });
 });
 
@@ -441,7 +483,7 @@ test("right-to-left Firefox mirrors the gauge", { skip }, async (t) => {
   });
 });
 
-test("another add-on that keeps changing the theme is not fought forever", { skip }, async () => {
+test("another add-on that keeps changing the theme is not fought at all: we pause", { skip }, async () => {
   await withBrowser({}, async (b) => {
     const s = b.setState({ percentage: 70 });
     const want = rgb(expected(s).raw.frame);
@@ -466,7 +508,9 @@ test("another add-on that keeps changing the theme is not fought forever", { ski
         else setTimeout(() => { clearInterval(sample); done(count); }, 1500);
       };
       tick();`, [want], { async: true });
-    assert.ok(takeovers <= 4, `we repaint over the other theme a few times, then stop: ${takeovers}`);
+    assert.strictEqual(takeovers, 0, "we never paint over the other theme");
+    const local = await storedLocal(b);
+    assert.deepStrictEqual([local.settings.enabled, local.pausedBy], [false, "theme"], "we paused ourselves instead");
   });
 });
 

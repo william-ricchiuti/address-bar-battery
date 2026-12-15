@@ -106,18 +106,18 @@ const OLD_HELPER_TITLE = "Address Bar Battery: the helper needs updating. Click 
 
 
 // Firefox can replace our theme behind our back: its own default theme is
-// (re)applied during browser startup, sometimes just after our first paint,
-// and the user or another add-on can switch themes at any time. Because an
-// unchanged battery level is never repainted, a lost paint would otherwise
-// stick until the level moved. So: every theme change that is not ours gets
-// painted over again (rate-limited), and the first paint after a browser
-// start is repeated once a few seconds later.
+// (re)applied during browser startup, sometimes just after our first paint.
+// That is reclaimed: the first paint after a browser start is repeated a few
+// seconds later, and a foreign change within STARTUP_GRACE_MS of a browser
+// start is painted over once more. Any later foreign change is the user
+// (or another add-on) choosing a theme: we pause ourselves and leave that
+// theme alone, and the popup offers a one-click resume. We never fight.
 let ownUpdates = 0;          // our theme calls not yet echoed by theme.onUpdated
 let ownUpdatesTimer = null;
-let repaintTimes = [];       // recent forced repaints, for rate limiting
 let bootRepaintPending = false;
-const MAX_REPAINTS_PER_MINUTE = 3;
 const BOOT_REPAINT_MS = 4000;
+const STARTUP_GRACE_MS = 15000;
+let browserStartedAt = 0; // set by runtime.onStartup: only a browser start gets the grace
 
 // Light or dark, when the Appearance setting is "Match system".
 //
@@ -218,19 +218,32 @@ browser.theme.onUpdated.addListener(() => {
     ownUpdates -= 1;
     return;
   }
-  ready.then(() => {
-    // Someone else changed the theme. Only reclaim it while we have a reading.
-    // Not while paused: then the theme is the user's to choose.
+  ready.then(async () => {
     if (!lastView || lastView.kind !== "battery" || !settings.enabled) return;
-    const now = Date.now();
-    repaintTimes = repaintTimes.filter((t) => now - t < 60000);
-    if (repaintTimes.length >= MAX_REPAINTS_PER_MINUTE) return; // don't fight another theme add-on
-    repaintTimes.push(now);
-    setTimeout(() => {
-      if (lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
-    }, 250);
+    // The event counter can be wrong (events coalesce or come late), so ask
+    // what is on screen: our own theme needs nothing.
+    let current = null;
+    try { current = await browser.theme.getCurrent(); } catch (err) {}
+    if (current && current.colors && paintedFrame && current.colors.frame === paintedFrame) return;
+    if (browserStartedAt && Date.now() - browserStartedAt < STARTUP_GRACE_MS) {
+      setTimeout(() => {
+        if (lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
+      }, 250);
+      return;
+    }
+    pauseForOtherTheme();
   });
 });
+
+// Someone chose another theme. Stop painting, without touching their theme
+// (it is already on screen), and remember why, for the popup.
+function pauseForOtherTheme() {
+  console.info("Address Bar Battery: another theme was chosen; pausing (resume from the popup)");
+  painted.themeKey = "reset";
+  followingSystem = false;
+  settings = Colors.normalizeSettings({ ...settings, enabled: false });
+  browser.storage.local.set({ settings, pausedBy: "theme" }).catch(() => {});
+}
 
 // Also publishes the current view for the popup, which reads it from
 // storage.session and follows changes via storage.onChanged.
@@ -394,6 +407,7 @@ const ready = Promise.all([
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes.settings) return;
   settings = Colors.normalizeSettings(changes.settings.newValue);
+  if (settings.enabled) browser.storage.local.remove("pausedBy").catch(() => {});
   if (lastView) render(lastView);
 });
 
@@ -560,7 +574,9 @@ browser.runtime.onMessage.addListener((msg) => {
 });
 
 // Registering these makes Firefox start the event page on launch / update.
-browser.runtime.onStartup.addListener(() => {});
+browser.runtime.onStartup.addListener(() => {
+  browserStartedAt = Date.now();
+});
 browser.runtime.onInstalled.addListener((details) => {
   if (details.reason !== "install") return;
   justInstalled = true;

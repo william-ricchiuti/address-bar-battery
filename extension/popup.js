@@ -16,6 +16,7 @@ const Help = globalThis.BatteryHelp;
 let platform = "default";
 let retryFailed = false; // the last "Try again" did not find the helper
 let retryTimer = null;
+let pausedBy = null; // "theme" when the extension paused itself for another theme
 
 // Paint the popup with the same surfaces as the browser chrome.
 function applyColors(state) {
@@ -77,6 +78,7 @@ function draw() {
     $("fill").style.width = `${Math.max(2, state.percentage)}%`;
     $("lowPower").hidden = !state.low_power;
     $("paused").hidden = settings.enabled;
+    $("pausedForTheme").hidden = settings.enabled || pausedBy !== "theme";
     return;
   }
 
@@ -134,6 +136,11 @@ form.addEventListener("change", async (event) => {
   browser.runtime.sendMessage({ type: "wake" }).catch(() => {});
 });
 $("intensity").addEventListener("input", saveSettings);
+$("resume").addEventListener("click", () => {
+  form.elements.enabled.checked = true;
+  saveSettings();
+  browser.runtime.sendMessage({ type: "wake" }).catch(() => {});
+});
 $("retry").addEventListener("click", () => {
   showNotice("Connecting…", "Trying the battery helper again.");
   browser.runtime.sendMessage({ type: "retry" }).catch(() => {});
@@ -171,16 +178,20 @@ browser.storage.onChanged.addListener((changes, area) => {
     view = changes.view.newValue || null;
     retryFailed = false;
   }
-  else if (area === "local" && changes.settings) settings = Colors.normalizeSettings(changes.settings.newValue);
+  else if (area === "local" && (changes.settings || changes.pausedBy)) {
+    if (changes.settings) settings = Colors.normalizeSettings(changes.settings.newValue);
+    if (changes.pausedBy) pausedBy = changes.pausedBy.newValue || null;
+  }
   else return;
   draw();
   refreshNotifyPermission();
 });
 
-Promise.all([browser.storage.session.get("view"), browser.storage.local.get("settings")]).then(
+Promise.all([browser.storage.session.get("view"), browser.storage.local.get(["settings", "pausedBy"])]).then(
   ([session, local]) => {
     view = session.view || null;
     settings = Colors.normalizeSettings(local.settings);
+    pausedBy = local.pausedBy || null;
     draw();
     refreshNotifyPermission();
   }
