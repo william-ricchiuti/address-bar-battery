@@ -4,8 +4,10 @@
 #
 # Reads the power state with GetSystemPowerStatus: one cheap system call that
 # already combines several batteries. Windows cannot push power events to a
-# plain script, so this polls every 5 seconds; a message is only written when
-# the state actually changes. The light/dark setting (one registry value) is
+# plain script, so this polls every 5 seconds; a message is written when the
+# state changes, and the unchanged state is re-sent at least every
+# $HeartbeatMs (sent as "hb", in seconds) so the extension can tell a quiet
+# helper from a stuck one. The light/dark setting (one registry value) is
 # refreshed once a minute.
 #
 # A failed read is never reported as "no battery": the last good reading
@@ -16,7 +18,8 @@
 # Messages use the native-messaging framing: 32-bit little-endian length, then
 # UTF-8 JSON (protocol v1, identical to host/mac/battery-host.sh):
 #   {"v":1,"has_battery":true,"percentage":78,"on_ac":false,"charging":false,
-#    "charged":false,"minutes_remaining":192,"low_power":false,"dark":true}
+#    "charged":false,"minutes_remaining":192,"low_power":false,"dark":true,
+#    "hb":60}
 # minutes_remaining is null unless Windows has an estimate while discharging.
 # dark is null when the setting cannot be read. No battery:
 # has_battery false, percentage null.
@@ -37,10 +40,12 @@ $PollMs = 5000          # how often the power state is read
 $SlowMs = 60000         # how often the light/dark setting is re-read
 $MaxFailures = 5        # failed reads in a row before giving up (exit 1)
 $EstimateGapMs = 60000  # a change in the time estimate alone is sent at most this often
+$HeartbeatMs = 60000    # the unchanged state is re-sent at least this often
 
 # ---------------------------------------------------------------------------
-# OS reads. These three functions are the only code that touches Windows, and
-# the test hook at the end of the definitions can replace them.
+# OS reads. These three functions are the only code that touches Windows. (The
+# tests run a copy of this file that replaces them with fakes; the shipped
+# file has no such seam.)
 # ---------------------------------------------------------------------------
 
 $script:PowerApi = $null
@@ -184,7 +189,8 @@ function ConvertTo-StateJson {
         ',"charged":' + (ConvertTo-JsonValue $State.charged) +
         ',"minutes_remaining":' + (ConvertTo-JsonValue $State.minutes) +
         ',"low_power":' + (ConvertTo-JsonValue $State.low_power) +
-        ',"dark":' + (ConvertTo-JsonValue $State.dark) + '}'
+        ',"dark":' + (ConvertTo-JsonValue $State.dark) +
+        ',"hb":' + (ConvertTo-JsonValue ([int]($HeartbeatMs / 1000))) + '}'
 }
 
 function Write-Diag {
@@ -304,7 +310,8 @@ function Invoke-Host {
                 $hadMinutes = ($null -ne $state.minutes)
                 $state.minutes = $null
                 $core = (ConvertTo-StateJson $state) + $hadMinutes
-                if ($core -ne $lastCore -or ($full -ne $lastFull -and ($now - $lastEmit) -ge $EstimateGapMs)) {
+                if ($core -ne $lastCore -or ($full -ne $lastFull -and ($now - $lastEmit) -ge $EstimateGapMs) -or
+                    ($now - $lastEmit) -ge $HeartbeatMs) {
                     if (-not (Write-Stdout ([System.Text.Encoding]::UTF8.GetBytes($full)) $true)) { return 0 }
                     $lastFull = $full
                     $lastCore = $core
@@ -329,10 +336,6 @@ function Invoke-Host {
         }
     }
 }
-
-# Test seam: a script named here is dot-sourced and may replace the OS read
-# functions and the timing values above. Not used in normal operation.
-if ($env:BATTERY_THEME_TEST_HOOK) { . $env:BATTERY_THEME_TEST_HOOK }
 
 $script:Stdout = [Console]::OpenStandardOutput()
 $exitCode = 1

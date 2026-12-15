@@ -632,7 +632,65 @@
     return { theme, raw, dark, accent, gauge };
   }
 
+  // ---------------------------------------------------------------------------
+  // Helper messages (protocol v1)
+  // ---------------------------------------------------------------------------
+  // Turns a message from the helper into a fixed shape, so nothing else in the
+  // extension sees odd types, extra fields or contradictions. Returns
+  //   { view: { kind: "battery", state } }  a reading
+  //   { view: { kind: "no-battery" } }      the OS says there is no battery
+  //   { view: { kind: "old-helper" } }      no usable protocol version
+  //   null                                  not a valid message: ignore it and
+  //                                         keep the last good reading
+  // Later protocol versions may only add fields, so any v >= 1 is read as v1.
+  const MIN_HELPER_VERSION = 1;
+  const MAX_MINUTES = 7 * 24 * 60;
+  const isBool = (x) => typeof x === "boolean";
+  const optBool = (x) => (x === undefined ? false : isBool(x) ? x : undefined);
+
+  function normalizeMessage(msg) {
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return null;
+    // The helper from before the protocol had a version sent
+    // {"percentage": n, "is_charging": b}; anything else without a usable "v"
+    // is not a helper message at all.
+    if (msg.v === undefined && typeof msg.is_charging === "boolean") return { view: { kind: "old-helper" } };
+    if (!Number.isInteger(msg.v)) return null;
+    if (msg.v < MIN_HELPER_VERSION) return { view: { kind: "old-helper" } };
+    if (!isBool(msg.has_battery)) return null;
+    if (!msg.has_battery) return { view: { kind: "no-battery" } };
+
+    const { percentage } = msg;
+    if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) return null;
+    if (!isBool(msg.on_ac)) return null;
+    const charging = optBool(msg.charging);
+    const charged = optBool(msg.charged);
+    const low_power = optBool(msg.low_power);
+    if (charging === undefined || charged === undefined || low_power === undefined) return null;
+    if (msg.dark !== undefined && msg.dark !== null && !isBool(msg.dark)) return null;
+
+    const m = msg.minutes_remaining;
+    const minutes_remaining = Number.isInteger(m) && m >= 0 && m <= MAX_MINUTES ? m : null; // an estimate is optional
+    const hb = Number.isInteger(msg.hb) && msg.hb >= 1 && msg.hb <= 3600 ? msg.hb : null;
+
+    const state = {
+      v: msg.v,
+      has_battery: true,
+      percentage,
+      // Charging means power is coming in, whatever on_ac says.
+      on_ac: msg.on_ac || charging,
+      charging,
+      // Charged only on mains, and never at the same time as charging.
+      charged: charged && !charging && (msg.on_ac || charging),
+      minutes_remaining,
+      low_power,
+      dark: isBool(msg.dark) ? msg.dark : null,
+    };
+    if (hb !== null) state.hb = hb;
+    return { view: { kind: "battery", state } };
+  }
+
   return {
+    normalizeMessage,
     DEFAULT_SETTINGS,
     PALETTES,
     MIN_CONTRAST,

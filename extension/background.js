@@ -104,19 +104,6 @@ const NO_HOST_TITLE = "Address Bar Battery: helper not connected. Click for deta
 const NO_BATTERY_TITLE = "Address Bar Battery: this machine has no battery, so the theme is idle.";
 const OLD_HELPER_TITLE = "Address Bar Battery: the helper needs updating. Click for details.";
 
-// Message format version this extension needs from the helper (its "v" field).
-const MIN_HELPER_VERSION = 1;
-
-function isValidState(msg) {
-  if (!msg || typeof msg.has_battery !== "boolean") return false;
-  if (!msg.has_battery) return true;
-  return (
-    Number.isInteger(msg.percentage) &&
-    msg.percentage >= 0 &&
-    msg.percentage <= 100 &&
-    typeof msg.on_ac === "boolean"
-  );
-}
 
 // Firefox can replace our theme behind our back: its own default theme is
 // (re)applied during browser startup, sometimes just after our first paint,
@@ -174,18 +161,33 @@ function paintSettings() {
   return reducedMotion && reducedMotion.matches ? { ...settings, motion: false } : settings;
 }
 
-function paintTheme(view, opts) {
+// Applying a theme can fail. Nothing is taken as painted until Firefox has
+// accepted it: on failure the painted record is cleared, so the next reading
+// (or the watchdog) paints again instead of believing it already did.
+let paintSeq = 0;
+async function paintTheme(view, opts) {
+  const seq = ++paintSeq;
   ownUpdates += 1;
   clearTimeout(ownUpdatesTimer);
   ownUpdatesTimer = setTimeout(() => (ownUpdates = 0), 2000); // some calls produce no event
-  if (view.kind === "battery") {
-    const { theme } = Colors.buildTheme(shown(view.state), paintSettings(), { ...opts, rtl: RTL });
-    browser.theme.update(theme);
-    followingSystem = settings.appearance === "auto";
-    paintedFrame = theme.colors.frame;
-  } else {
-    followingSystem = false;
-    browser.theme.reset();
+  try {
+    if (view.kind === "battery") {
+      const { theme } = Colors.buildTheme(shown(view.state), paintSettings(), { ...opts, rtl: RTL });
+      await browser.theme.update(theme);
+      if (seq !== paintSeq) return; // a newer paint has started; it sets these
+      followingSystem = settings.appearance === "auto";
+      paintedFrame = theme.colors.frame;
+    } else {
+      await browser.theme.reset();
+      if (seq !== paintSeq) return;
+      followingSystem = false;
+    }
+  } catch (err) {
+    console.warn("Address Bar Battery: could not apply the theme:", err);
+    ownUpdates = Math.max(0, ownUpdates - 1);
+    if (seq !== paintSeq) return;
+    painted = { themeKey: null, viewKey: null };
+    savePainted();
   }
 }
 
@@ -362,8 +364,16 @@ const STABLE_MS = 30000;          // a port that lived this long counts as healt
 const QUICK_DEATHS_BEFORE_GIVING_UP = 3;
 const HOLD_MS = 5000;             // how long a suspect helper must stay up before we trust it
 const FIRST_MESSAGE_MS = 8000;    // a helper that has said nothing by now is shown as not connected
+// A helper that sends a heartbeat ("hb", seconds) re-sends its reading at least
+// that often. One that misses about two heartbeats is stuck: it is restarted.
+// Helpers without "hb" (older ones) only write on change, so silence from them
+// means nothing and they are never restarted for it.
+const STALE_GRACE_MS = 30000;
+const staleAfterMs = (hb) => hb * 2000 + STALE_GRACE_MS;
 
 let port = null;
+let lastMessageAt = 0;  // when the current port last sent a valid message
+let heartbeat = null;   // the current helper's "hb", or null
 let failures = 0;
 // Times in a row the helper sent a reading and then died within STABLE_MS.
 // Past the limit we stop showing its readings (they would be stale between
@@ -428,6 +438,8 @@ function connect() {
     return;
   }
   port = p;
+  lastMessageAt = 0;
+  heartbeat = null;
   const connectedAt = Date.now();
   let gotMessage = false;
   let held = null;      // latest reading from a helper we do not trust yet
@@ -437,10 +449,6 @@ function connect() {
     if (quickDeaths === n) return;
     quickDeaths = n;
     browser.storage.session.set({ quickDeaths }).catch(() => {});
-  };
-  const viewFor = (msg) => {
-    if (typeof msg.v === "number" && msg.v < MIN_HELPER_VERSION) return { kind: "old-helper" };
-    return msg.has_battery ? { kind: "battery", state: msg } : { kind: "no-battery" };
   };
 
   // A helper that stays connected this long is healthy again.
@@ -457,30 +465,42 @@ function connect() {
   }, FIRST_MESSAGE_MS);
 
   p.onMessage.addListener((msg) => {
-    if (!isValidState(msg)) {
+    const parsed = Colors.normalizeMessage(msg);
+    if (!parsed) {
       console.warn("Address Bar Battery: ignoring unexpected host message:", msg);
       return;
     }
+    const view = parsed.view;
     gotMessage = true;
+    lastMessageAt = Date.now();
+    heartbeat = view.kind === "battery" && view.state.hb ? view.state.hb : heartbeat;
     clearTimeout(silentTimer);
+    if (heartbeat) {
+      clearTimeout(staleTimer);
+      staleTimer = setTimeout(checkFresh, staleAfterMs(heartbeat) + 1000);
+    }
     noteSuccess();
+    // hb is about the connection, not the reading: keep it out of the view
+    // so a re-sent unchanged reading does no work at all.
+    if (view.kind === "battery") delete view.state.hb;
     if (quickDeaths < QUICK_DEATHS_BEFORE_GIVING_UP) {
-      render(viewFor(msg));
+      render(view);
       return;
     }
     // The helper has been crash-looping: wait until it has stayed up a few
     // seconds before believing it, so the theme does not flap.
-    held = msg;
+    held = view;
     if (!holdTimer) {
       holdTimer = setTimeout(() => {
         holdTimer = null;
-        if (port === p && held) render(viewFor(held));
+        if (port === p && held) render(held);
       }, HOLD_MS);
     }
   });
 
   p.onDisconnect.addListener(() => {
     if (port === p) port = null;
+    clearTimeout(staleTimer);
     clearTimeout(stableTimer);
     clearTimeout(holdTimer);
     clearTimeout(silentTimer);
@@ -509,10 +529,31 @@ function connect() {
   });
 }
 
-// The watchdog reconnects after a host failure and also revives the
-// connection if Firefox ever suspends this event page while the port is open.
+// A helper that promised a heartbeat and has missed it is stuck (a hung OS
+// call, a deadlock): its last reading may be old. Restart it. Its reading
+// stays on screen until the new helper speaks; if the new one stays silent,
+// the usual first-message timeout shows "helper not connected".
+let staleTimer = null;
+function checkFresh() {
+  if (!port || !heartbeat || !lastMessageAt) return;
+  if (Date.now() - lastMessageAt <= staleAfterMs(heartbeat)) return;
+  console.warn(`Address Bar Battery: helper silent for ${Math.round((Date.now() - lastMessageAt) / 1000)} s (heartbeat ${heartbeat} s); restarting it`);
+  const old = port;
+  port = null;
+  clearTimeout(staleTimer);
+  try { old.disconnect(); } catch (err) {}
+  connect();
+}
+
+// The watchdog reconnects after a host failure, revives the connection if
+// Firefox ever suspends this event page while the port is open, and restarts
+// a helper that has gone quiet past its heartbeat.
 browser.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === WATCHDOG_ALARM) ready.then(connect);
+  if (alarm.name !== WATCHDOG_ALARM) return;
+  ready.then(() => {
+    checkFresh();
+    connect();
+  });
 });
 
 // The popup pings on open (waking this page if needed) and on "Try again".

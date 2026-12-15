@@ -2,27 +2,88 @@
 # Install script for the Battery Theme native messaging host on macOS.
 # Copies the host script to the Firefox native messaging hosts directory and
 # writes the manifest that tells Firefox where it is.
+#
+# Safe to run again (to update) while Firefox is running:
+#   - each file is written to a temporary file in the same folder and then
+#     renamed into place, so a running helper keeps its own copy and an
+#     interrupted install never leaves half a file;
+#   - an existing file is only replaced if this project installed it (a plain
+#     file with our marker in it); a symlink or someone else's file of the
+#     same name is left alone and the install stops;
+#   - the installed helper is run once at the end as a check.
 
 set -e
+umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST_DIR="$HOME/Library/Application Support/Mozilla/NativeMessagingHosts"
+NAME="com.williamricchiuti.batterytheme"
+HELPER="$DEST_DIR/battery-host.sh"
+MANIFEST_DEST="$DEST_DIR/$NAME.json"
+# Every version of our helper says this near the top; every manifest names us.
+HELPER_MARK="battery theme native messaging host"
+MANIFEST_MARK="\"name\": \"$NAME\""
+
+# ours_or_absent <file> <marker>: true if nothing is there, or our own file is.
+ours_or_absent() {
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    [ -f "$1" ] && [ ! -L "$1" ] && grep -qiF "$2" "$1"
+}
+
+# put_file <source file, or - for stdin> <destination> <mode>
+put_file() {
+    local tmp
+    tmp="$(mktemp "$(dirname "$2")/.battery-theme.XXXXXX")" || return 1
+    if { if [ "$1" = - ]; then cat; else cat "$1"; fi; } >"$tmp" && chmod "$3" "$tmp" && mv -f "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+# self_check <helper>: runs it once (at most 10 s). 0 ok, 3 battery not
+# readable right now (still installed), anything else: the helper is broken.
+self_check() {
+    local out code pid
+    out="$(mktemp "${TMPDIR:-/tmp}/battery-theme-check.XXXXXX")"
+    "$1" --json >"$out" 2>&1 &
+    pid=$!
+    for _ in $(seq 1 100); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        rm -f "$out"
+        return 124
+    fi
+    code=0
+    wait "$pid" || code=$?
+    # Exit 0 must come with a v1 state, or it is not our helper working.
+    if [ "$code" -eq 0 ] && ! grep -q '"v":1' "$out"; then code=2; fi
+    rm -f "$out"
+    return "$code"
+}
 
 echo "Installing Battery Theme native messaging host..."
 
 mkdir -p "$DEST_DIR"
+for f in "$HELPER:$HELPER_MARK" "$MANIFEST_DEST:$MANIFEST_MARK"; do
+    if ! ours_or_absent "${f%%:*}" "${f#*:}"; then
+        echo "Not installing: ${f%%:*} already exists and was not installed by Battery Theme" >&2
+        echo "(or it is a link). Move it away and run this again." >&2
+        exit 1
+    fi
+done
 
-cp "$SCRIPT_DIR/battery-host.sh" "$DEST_DIR/battery-host.sh"
-chmod +x "$DEST_DIR/battery-host.sh"
-
-MANIFEST_DEST="$DEST_DIR/com.williamricchiuti.batterytheme.json"
+put_file "$SCRIPT_DIR/battery-host.sh" "$HELPER" 755
 
 # JSON-escape the path (backslashes and double quotes).
 escaped="${DEST_DIR//\\/\\\\}"
 escaped="${escaped//\"/\\\"}"
-cat >"$MANIFEST_DEST" <<JSON
+put_file - "$MANIFEST_DEST" 644 <<JSON
 {
-    "name": "com.williamricchiuti.batterytheme",
+    "name": "$NAME",
     "description": "Native messaging host for Battery Theme extension",
     "path": "$escaped/battery-host.sh",
     "type": "stdio",
@@ -31,7 +92,19 @@ cat >"$MANIFEST_DEST" <<JSON
 JSON
 
 echo "Installed:"
-echo "  Script:   $DEST_DIR/battery-host.sh"
+echo "  Script:   $HELPER"
 echo "  Manifest: $MANIFEST_DEST"
+echo ""
+
+check=0
+self_check "$HELPER" || check=$?
+case "$check" in
+    0) echo "Check: the helper runs and reads the battery." ;;
+    3) echo "Check: the helper runs, but could not read the battery right now. Firefox will show 'helper not connected' until it can." ;;
+    *)
+        echo "Check failed: the installed helper did not run properly (code $check)." >&2
+        exit 1
+        ;;
+esac
 echo ""
 echo "Done. Open the Battery Theme popup in Firefox and choose Try again."

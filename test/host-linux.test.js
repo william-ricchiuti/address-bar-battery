@@ -54,7 +54,7 @@ test("discharging, with a time estimate from energy and power", () => {
   });
   assert.deepStrictEqual(s, {
     v: 1, has_battery: true, percentage: 60, on_ac: false, charging: false, charged: false,
-    minutes_remaining: 180, low_power: false, dark: null,
+    minutes_remaining: 180, low_power: false, dark: null, hb: 60,
   });
 });
 
@@ -192,4 +192,70 @@ test("at the default 5s poll: exits within a second of stdin closing, and starts
   const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("timeout"), 4000))]);
   assert.strictEqual(code, 0);
   assert.ok(Date.now() - started < 1500, `exit took ${Date.now() - started}ms`);
+});
+
+// ---------------------------------------------------------------------------
+// Unreadable is not "no battery", and an unchanged state still has a heartbeat
+// ---------------------------------------------------------------------------
+
+function runJson(dir) {
+  return spawnSync("/bin/bash", [HOST, "--json"], { env: env(dir), encoding: "utf8" });
+}
+
+function stream(dir, extraEnv) {
+  const child = spawn("/bin/bash", [HOST], { env: { ...env(dir), ...extraEnv } });
+  const chunks = [];
+  child.stdout.on("data", (c) => chunks.push(c));
+  const exited = new Promise((r) => child.on("exit", (code) => r(code)));
+  return { child, exited, messages: () => decode(Buffer.concat(chunks)) };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const within = (p, ms) => Promise.race([p, wait(ms).then(() => "timeout")]);
+
+test("a laptop battery whose level cannot be read is unknown, not 'no battery'", () => {
+  for (const capacity of ["garbage", ""]) {
+    const dir = sysfs({ BAT0: battery({ capacity, status: "Discharging" }), AC: { type: "Mains", online: 0 } });
+    const r = runJson(dir);
+    assert.strictEqual(r.status, 3, `capacity ${JSON.stringify(capacity)}: exit 3`);
+    assert.strictEqual(r.stdout, "", "prints no state");
+  }
+  // One readable battery is enough, even if a second one is not.
+  const mixed = sysfs({ BAT0: battery({ capacity: 70, status: "Discharging" }), BAT1: battery({ capacity: "x", status: "Unknown" }) });
+  assert.strictEqual(JSON.parse(runJson(mixed).stdout).percentage, 70);
+});
+
+test("a missing sysfs is unknown, not 'no battery'", () => {
+  const r = runJson(path.join(os.tmpdir(), "bt-no-such-sysfs-" + process.pid));
+  assert.strictEqual(r.status, 3);
+  assert.strictEqual(r.stdout, "");
+});
+
+test("a helper that cannot read the battery at start sends nothing and exits", async () => {
+  const dir = sysfs({ BAT0: battery({ capacity: "garbage", status: "Discharging" }) });
+  const s = stream(dir, { BATTERY_THEME_POLL: "1" });
+  const code = await within(s.exited, 8000);
+  assert.strictEqual(code, 1, "exits with an error after a few tries");
+  assert.deepStrictEqual(s.messages(), [], "never claims there is no battery");
+});
+
+test("unreadable for a while mid-stream: the last reading stands, then the helper exits", async () => {
+  const dir = sysfs({ BAT0: battery({ capacity: 55, status: "Discharging" }), AC: { type: "Mains", online: 0 } });
+  const s = stream(dir, { BATTERY_THEME_POLL: "1", BATTERY_THEME_HEARTBEAT: "600" });
+  await wait(1500);
+  assert.strictEqual(s.messages().length, 1);
+  write(dir, "BAT0", { capacity: "garbage" });
+  const code = await within(s.exited, 10000);
+  assert.notStrictEqual(code, "timeout", "the helper gives up instead of running on with no reading");
+  assert.ok(s.messages().every((m) => m.has_battery === true), "no 'no battery' message was ever sent");
+});
+
+test("an unchanged state is re-sent on the heartbeat, with hb", async () => {
+  const dir = sysfs({ BAT0: battery({ capacity: 55, status: "Discharging" }), AC: { type: "Mains", online: 0 } });
+  const s = stream(dir, { BATTERY_THEME_POLL: "1", BATTERY_THEME_HEARTBEAT: "2" });
+  await wait(5500);
+  s.child.stdin.end();
+  const m = s.messages();
+  assert.ok(m.length >= 2, `re-sent while unchanged (${m.length} messages in 5.5 s)`);
+  assert.ok(m.every((x) => x.hb === 2 && x.percentage === 55));
+  await within(s.exited, 3000);
 });

@@ -92,7 +92,9 @@ test("extreme and odd readings: 0, 1, 100, jumps, and invalid messages", { skip 
     // Invalid readings are ignored: the last good theme stays.
     const good = await b.theme();
     for (const bad of [{ percentage: 101 }, { percentage: -1 }, { percentage: 55.5 }, { percentage: "80" },
-      { percentage: null }, { on_ac: "yes", percentage: 20 }]) {
+      { percentage: null }, { on_ac: "yes", percentage: 20 },
+      // No protocol version, and non-boolean flags: not accepted either.
+      { v: undefined, percentage: 20 }, { charging: "yes", percentage: 20 }, { dark: "dark", percentage: 20 }]) {
       b.setState(bad);
       await sleep(250);
     }
@@ -145,14 +147,26 @@ test("no battery and no helper both leave the user's own theme alone", { skip },
   });
 });
 
+// The view the extension has published, once it has published one (a fixed
+// wait was flaky: on a busy machine the first view can take a few seconds).
+async function publishedView(b, ms = 8000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const { view } = await b.session();
+    if (view || Date.now() > end) return view;
+    await sleep(200);
+  }
+}
+
 test("helpers that misbehave never leave a wrong reading on screen", { skip }, async () => {
   // Exits at once, or speaks nonsense: treated as not connected.
   for (const mode of ["exit", "garbage"]) {
     await withBrowser({ install: false }, async (b) => {
       b.setMode(mode);
       await b.install();
-      await sleep(1500);
-      assert.strictEqual((await b.session()).view.kind, "no-host", mode);
+      const view = await publishedView(b);
+      assert.ok(view, `${mode}: a view is published`);
+      assert.strictEqual(view.kind, "no-host", mode);
       assert.ok(!(await b.theme()).gauge, mode);
     });
   }
@@ -160,8 +174,9 @@ test("helpers that misbehave never leave a wrong reading on screen", { skip }, a
   await withBrowser({ install: false }, async (b) => {
     b.setState({ v: 0, percentage: 50 });
     await b.install();
-    await sleep(1200);
-    assert.strictEqual((await b.session()).view.kind, "old-helper");
+    const view = await publishedView(b);
+    assert.ok(view, "a view is published");
+    assert.strictEqual(view.kind, "old-helper");
   });
 });
 
@@ -177,6 +192,37 @@ test("a helper that starts but never answers is reported, not waited on forever"
     b.setMode("normal");
     await b.inExtensionPage(`const done = arguments[0]; browser.runtime.sendMessage({ type: "retry" }).then(() => done(1), () => done(0));`);
     assert.strictEqual((await b.session()).view.kind, "no-host", "still the same silent helper");
+  });
+});
+
+test("a helper that promised a heartbeat and went quiet is restarted, and its stale reading replaced", { skip }, async () => {
+  await withBrowser({ install: false }, async (b) => {
+    b.setMode("wedge");
+    const first = b.setState({ percentage: 50, hb: 1 });
+    await b.install();
+    await b.setSettings({ style: "vivid" });
+    await b.waitForTheme((t) => t.frame === rgb(expected(first).raw.frame), "first reading");
+    // The battery moves on, but the stuck helper never says so.
+    const now = b.setState({ percentage: 40, hb: 1 });
+    await sleep(3000);
+    assert.strictEqual((await b.theme()).frame, rgb(expected(first).raw.frame), "still the old reading for now");
+    // Two missed heartbeats plus the grace period, then a restart reads afresh.
+    await b.waitForTheme((t) => t.frame === rgb(expected(now).raw.frame), "fresh reading after the restart", 60000);
+    assert.ok(b.helperStarts() >= 2, `helper restarted (${b.helperStarts()} starts)`);
+  });
+});
+
+test("an older helper without a heartbeat is never restarted for being quiet", { skip }, async () => {
+  await withBrowser({ install: false }, async (b) => {
+    b.setMode("wedge"); // only writes on change, like every helper before "hb"
+    const s = b.setState({ percentage: 50 });
+    await b.install();
+    await b.setSettings({ style: "vivid" });
+    await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "reading");
+    await sleep(45000);
+    assert.strictEqual(b.helperStarts(), 1, "no restart");
+    assert.strictEqual((await b.theme()).frame, rgb(expected(s).raw.frame), "reading still shown");
+    assert.strictEqual((await b.session()).view.kind, "battery");
   });
 });
 

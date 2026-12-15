@@ -9,6 +9,7 @@
     "sign": "web-ext sign --source-dir extension --artifacts-dir web-ext-artifacts --channel unlisted",
     "check": "npm test && npm run lint && npm run check:zip",
     "gauge": "node tools/build-gauge.js",
+    "pin:installer": "node tools/pin-installer.js",
     "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.js",
     "check:zip": "node tools/check-zip.js",
     "check:shell": "shellcheck install.sh host/mac/*.sh host/linux/*.sh userChrome/*.sh test/docker/*.sh test/fake-bin/* test/fake-bin-linux/* && for f in install.sh host/mac/*.sh host/linux/*.sh userChrome/*.sh; do /bin/bash -n \"$f\" || exit 1; done",

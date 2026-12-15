@@ -65,8 +65,21 @@ function findRunner() {
   return { kind: "docker", id: r.stdout.trim() };
 }
 
+// The shipped helper has no test seam. Tests run a copy with one added line
+// that dot-sources the fake OS reads (BATTERY_THEME_TEST_HOOK) just before
+// the helper starts, kept in the work folder and never shipped.
+const HOOK_LINE = "if ($env:BATTERY_THEME_TEST_HOOK) { . $env:BATTERY_THEME_TEST_HOOK }";
+const START_LINE = "$script:Stdout = [Console]::OpenStandardOutput()";
+let testHost = null;
+
 test.before(() => {
   workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bt-win-")));
+  const shipped = fs.readFileSync(path.join(ROOT, ...HOST_REL), "utf8");
+  if (!shipped.includes(START_LINE)) throw new Error("battery-host.ps1 no longer has the start line the test copy hooks in before");
+  const hostDir = path.join(workDir, "host");
+  fs.mkdirSync(hostDir);
+  testHost = path.join(hostDir, "battery-host.ps1");
+  fs.writeFileSync(testHost, shipped.replace(START_LINE, `${HOOK_LINE}\n\n${START_LINE}`));
   runner = findRunner();
 });
 
@@ -80,14 +93,19 @@ const repoPath = (parts) => (runner.kind === "docker" ? `/repo/${parts.join("/")
 const seenPath = (dir) => (runner.kind === "docker" ? `/work/${path.basename(dir)}` : dir);
 
 // Command line that runs the helper with the given environment additions.
+// With the test hook in env it runs the hooked test copy; without, the
+// shipped file.
 function command(args, env) {
   const ps = ["-NoProfile", "-NonInteractive"];
+  const file = env.BATTERY_THEME_TEST_HOOK
+    ? (runner.kind === "docker" ? "/work/host/battery-host.ps1" : testHost)
+    : repoPath(HOST_REL);
   if (runner.kind === "docker") {
     const e = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    return { cmd: "docker", argv: ["exec", "-i", ...e, runner.id, "pwsh", ...ps, "-File", repoPath(HOST_REL), ...args], env: process.env };
+    return { cmd: "docker", argv: ["exec", "-i", ...e, runner.id, "pwsh", ...ps, "-File", file, ...args], env: process.env };
   }
   if (process.platform === "win32") ps.push("-ExecutionPolicy", "Bypass");
-  return { cmd: runner.exe, argv: [...ps, "-File", repoPath(HOST_REL), ...args], env: { ...process.env, ...env } };
+  return { cmd: runner.exe, argv: [...ps, "-File", file, ...args], env: { ...process.env, ...env } };
 }
 
 let counter = 0;
@@ -187,6 +205,14 @@ const ps = (name, fn) =>
 // Static checks (no PowerShell needed)
 // ---------------------------------------------------------------------------
 
+test("the shipped helper loads no code named by the environment", () => {
+  const text = fs.readFileSync(path.join(ROOT, ...HOST_REL), "utf8");
+  assert.ok(!/TEST_HOOK/.test(text), "no test hook in the shipped helper");
+  // Dot-sourcing or invoking a path taken from an environment variable.
+  assert.ok(!/(^|[\s;{(])[.&]\s+\$env:/im.test(text), "nothing is dot-sourced or invoked from $env:");
+  assert.ok(!/Invoke-Expression|\biex\b/i.test(text), "no Invoke-Expression");
+});
+
 test("scripts are ASCII; batch files use CRLF and no delayed expansion", () => {
   for (const f of ["battery-host.ps1", "battery-host.bat", "install.bat", "uninstall.bat"]) {
     const buf = fs.readFileSync(path.join(WIN_DIR, f));
@@ -243,7 +269,7 @@ test("manifest, wrapper, installer and uninstaller agree on names and paths", ()
 ps("discharging with an estimate, dark apps", () => {
   assert.deepStrictEqual(jsonFor(DISCHARGING, 0), {
     v: 1, has_battery: true, percentage: 78, on_ac: false, charging: false, charged: false,
-    minutes_remaining: 192, low_power: false, dark: true,
+    minutes_remaining: 192, low_power: false, dark: true, hb: 60,
   });
 });
 
@@ -251,14 +277,14 @@ ps("charging: no estimate, light apps", () => {
   // Windows can leave a stale number in the estimate while charging.
   assert.deepStrictEqual(jsonFor({ ...CHARGING, seconds: 4000 }, 1), {
     v: 1, has_battery: true, percentage: 41, on_ac: true, charging: true, charged: false,
-    minutes_remaining: null, low_power: false, dark: false,
+    minutes_remaining: null, low_power: false, dark: false, hb: 60,
   });
 });
 
 ps("full on mains is charged; light/dark unknown is null", () => {
   assert.deepStrictEqual(jsonFor(FULL), {
     v: 1, has_battery: true, percentage: 100, on_ac: true, charging: false, charged: true,
-    minutes_remaining: null, low_power: false, dark: null,
+    minutes_remaining: null, low_power: false, dark: null, hb: 60,
   });
 });
 
@@ -270,7 +296,7 @@ ps("plugged in but not charging (held below full)", () => {
 ps("no battery", () => {
   assert.deepStrictEqual(jsonFor(NO_BATTERY, 0), {
     v: 1, has_battery: false, percentage: null, on_ac: true, charging: false, charged: false,
-    minutes_remaining: null, low_power: false, dark: true,
+    minutes_remaining: null, low_power: false, dark: true, hb: 60,
   });
 });
 
@@ -382,6 +408,16 @@ ps("estimate changes are sent once the gap has passed; light/dark is re-read", a
   }
 });
 
+ps("an unchanged state is re-sent on the heartbeat, with hb", async () => {
+  const h = start(fakeDir(DISCHARGING, 0), { BT_POLL_MS: "100", BT_HEARTBEAT_MS: "1000" });
+  try {
+    assert.ok(await h.until(() => h.messages().length >= 3, 8000), `re-sent while unchanged: ${h.messages().length} messages, ${h.stderr()}`);
+    assert.ok(h.messages().every((m) => m.hb === 1 && m.percentage === 78));
+  } finally {
+    await h.stop();
+  }
+});
+
 ps("repeated failed reads end the helper with a non-zero exit code", async () => {
   const dir = fakeDir(DISCHARGING, 0);
   const h = start(dir, { BT_POLL_MS: "100", BT_MAX_FAILURES: "4" });
@@ -481,7 +517,7 @@ ps("without the hook: a real reading on Windows, a non-zero exit elsewhere", () 
   if (process.platform === "win32") {
     assert.strictEqual(r.status, 0, r.stderr.toString());
     const s = JSON.parse(r.stdout.toString("utf8"));
-    assert.deepStrictEqual(Object.keys(s), ["v", "has_battery", "percentage", "on_ac", "charging", "charged", "minutes_remaining", "low_power", "dark"]);
+    assert.deepStrictEqual(Object.keys(s), ["v", "has_battery", "percentage", "on_ac", "charging", "charged", "minutes_remaining", "low_power", "dark", "hb"]);
     assert.strictEqual(s.v, 1);
     for (const k of ["has_battery", "on_ac", "charging", "charged", "low_power"]) assert.strictEqual(typeof s[k], "boolean", k);
     if (s.has_battery) assert.ok(Number.isInteger(s.percentage) && s.percentage >= 0 && s.percentage <= 100);

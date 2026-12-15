@@ -7,18 +7,31 @@
 # A slow heartbeat ($BATTERY_THEME_HEARTBEAT, default 60s) also re-reads the
 # state to catch things pslog does not report (Low Power Mode, light/dark).
 #
-# A message is only written when the state actually changes. Messages use the
-# native-messaging framing: 32-bit little-endian length, then UTF-8 JSON.
+# A message is written when the state changes, and the unchanged state is
+# re-sent at least every $HEARTBEAT seconds, so the extension can tell a quiet
+# helper from a stuck one. Messages use the native-messaging framing: 32-bit
+# little-endian length, then UTF-8 JSON.
 #
 # Message shape (protocol v1):
 #   {"v":1,"has_battery":true,"percentage":78,"on_ac":false,"charging":false,
-#    "charged":false,"minutes_remaining":192,"low_power":false,"dark":true}
-# minutes_remaining is null when macOS has no estimate. On a machine with no
-# battery: {"v":1,"has_battery":false,...} with percentage null.
+#    "charged":false,"minutes_remaining":192,"low_power":false,"dark":true,
+#    "hb":60}
+# minutes_remaining is null when macOS has no estimate. hb is the heartbeat
+# in seconds (an addition within v1: older extensions ignore it). On a
+# machine with no battery: {"v":1,"has_battery":false,...} with percentage
+# null.
+#
+# "No battery" is only reported when pmset positively says so (it names the
+# power source and lists no internal battery). Output that cannot be read is
+# never turned into "no battery": that reading is skipped and the last one
+# stands, and after $MAX_FAILURES unreadable reads in a row the helper exits,
+# so the extension shows "helper not connected" instead of a wrong state.
 #
 # The host exits when Firefox closes stdin.
 
 HEARTBEAT="${BATTERY_THEME_HEARTBEAT:-60}"
+case "$HEARTBEAT" in ''|*[!0-9]*|0) HEARTBEAT=60 ;; esac
+MAX_FAILURES=3
 
 emit() {
     local message="$1"
@@ -42,7 +55,17 @@ read_state() {
 
     case "$out" in *"'AC Power'"*) on_ac=true ;; esac
 
-    if [ -n "$line" ] && [[ $line =~ $RE_PCT ]]; then
+    # Returns 1 (and prints nothing) when the output cannot be read.
+    case "$out" in *"Now drawing from '"*) ;; *) return 1 ;; esac
+    if [ -n "$line" ]; then
+        [[ $line =~ $RE_PCT ]] || return 1
+    else
+        # No internal battery listed. That is a desktop Mac (or one on a UPS)
+        # only if the power source is not the battery itself.
+        case "$out" in *"'Battery Power'"*) return 1 ;; esac
+    fi
+
+    if [ -n "$line" ]; then
         has_battery=true
         percentage="${BASH_REMATCH[1]}"
         case "$line" in
@@ -64,34 +87,51 @@ read_state() {
         dark=true
     fi
 
-    printf '{"v":1,"has_battery":%s,"percentage":%s,"on_ac":%s,"charging":%s,"charged":%s,"minutes_remaining":%s,"low_power":%s,"dark":%s}' \
-        "$has_battery" "$percentage" "$on_ac" "$charging" "$charged" "$minutes" "$low_power" "$dark"
+    printf '{"v":1,"has_battery":%s,"percentage":%s,"on_ac":%s,"charging":%s,"charged":%s,"minutes_remaining":%s,"low_power":%s,"dark":%s,"hb":%s}' \
+        "$has_battery" "$percentage" "$on_ac" "$charging" "$charged" "$minutes" "$low_power" "$dark" "$HEARTBEAT"
 }
 
+# Sends the state if it changed or the heartbeat is due. Returns 1 when the
+# state could not be read; nothing is sent then and the last reading stands.
 last_state=""
+last_sent=-1
+failures=0
 send_state() {
     local msg
-    msg="$(read_state)"
-    if [ "$msg" != "$last_state" ]; then
+    if ! msg="$(read_state)"; then
+        failures=$((failures + 1))
+        return 1
+    fi
+    failures=0
+    if [ "$msg" != "$last_state" ] || [ "$last_sent" -lt 0 ] || [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ]; then
         emit "$msg"
         last_state="$msg"
+        last_sent=$SECONDS
     fi
 }
 
 # --once: print one framed message and exit (used by tests and for debugging).
+# --json: print the bare JSON state and exit. Both exit 3, printing nothing,
+# when the state cannot be read.
 if [ "$1" = "--once" ]; then
-    send_state
+    send_state || exit 3
     exit 0
 fi
-# --json: print the bare JSON state and exit.
 if [ "$1" = "--json" ]; then
-    read_state
+    read_state || exit 3
     echo
     exit 0
 fi
 
-# First reading goes out immediately.
-send_state
+# First reading goes out immediately. If pmset cannot be read, try a couple
+# more times, then give up rather than report something made up.
+until send_state; do
+    if [ "$failures" -ge "$MAX_FAILURES" ]; then
+        echo "battery-host: could not read the battery state from pmset" >&2
+        exit 1
+    fi
+    sleep 1
+done
 
 # Power-source events arrive through a FIFO so the loop below can time out
 # (heartbeat) while waiting for the next one.
@@ -125,6 +165,7 @@ browser_pid=$PPID
         if read -r -t "$HEARTBEAT" -u 4 line; then
             case "$line" in
                 *InternalBattery*|*"Now drawing"*) send_state ;;
+                *) [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ] && send_state ;;
             esac
         else
             # Heartbeat timeout, or pslog went away. If it went away, fall
@@ -134,6 +175,15 @@ browser_pid=$PPID
                 wait $!
             fi
             send_state
+        fi
+        if [ "$failures" -ge "$MAX_FAILURES" ]; then
+            # Unreadable for a while: stop, so the extension stops showing
+            # the last reading and says the helper is not connected.
+            echo "battery-host: battery state unreadable $failures times in a row, exiting" >&2
+            kill "$pmset_pid" 2>/dev/null
+            rm -rf "$tmp_dir"
+            pkill -P "$main_pid" 2>/dev/null
+            exit 0
         fi
     done
 ) </dev/null &

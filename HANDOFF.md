@@ -25,7 +25,8 @@ host/
   linux/    battery-host.sh (sysfs, 5s poll), install.sh, uninstall.sh
   windows/  battery-host.ps1 (GetSystemPowerStatus, 5s poll), battery-host.bat, install.bat, uninstall.bat
 userChrome/                optional tab outlines + safe installer
-install.sh                 one entry point for macOS and Linux, also works piped from curl
+install.sh                 one entry point for macOS and Linux, also works piped from curl;
+                           checks each download against pinned SHA-256 (tools/pin-installer.js)
 test/                      unit tests (node --test)
 test/e2e/                  end-to-end tests that drive a real Firefox
 test/docker/linux.sh       runs everything on Linux in Docker
@@ -37,10 +38,10 @@ preview.html               every colour state, as a mock-up
 
 ## How it works
 
-1. **Helper** reads the battery and writes a message only when the state changes. It exits when Firefox closes its stdin, and also when its parent process disappears.
+1. **Helper** reads the battery and writes a message when the state changes, and re-sends the unchanged state at least every `hb` seconds (60). It exits when Firefox closes its stdin, when its parent process disappears, and after 3 (macOS/Linux) or 5 (Windows) unreadable reads in a row. "No battery" is only sent when the OS positively says so; an unreadable reading is skipped, never reported as no battery.
 2. **Protocol v1**: 32-bit little-endian length, then UTF-8 JSON:
-   `{"v":1,"has_battery":true,"percentage":78,"on_ac":false,"charging":false,"charged":false,"minutes_remaining":192,"low_power":false,"dark":true}`
-   `minutes_remaining` and `dark` may be `null`. A machine with no battery sends `has_battery:false` and `percentage:null`.
+   `{"v":1,"has_battery":true,"percentage":78,"on_ac":false,"charging":false,"charged":false,"minutes_remaining":192,"low_power":false,"dark":true,"hb":60}`
+   `minutes_remaining` and `dark` may be `null`. A machine with no battery sends `has_battery:false` and `percentage:null`. `hb` (heartbeat seconds, added in 1.10) is an addition within v1: older extensions ignore it, and older helpers without it are never treated as stuck. Later versions may only add fields. Every message goes through `normalizeMessage` (`theme-colors.js`) into a fixed shape first.
 3. **Extension** connects with `connectNative` and paints with `theme.update`. Views: battery (themed), no battery ("-" on the button, user's own theme), helper not connected ("?"), helper too old ("!"). It never paints a made-up level.
 4. **Popup** reads the current view from `storage.session.view` (published by the background on every render) and writes `storage.local.settings`.
 5. **Lifecycle**: MV3 event page. A 1-minute `watchdog` alarm reconnects after a helper failure (5 minutes after 5 failures in a row). What is painted is kept in `storage.session`, so a wake-up does not repaint an unchanged theme.
@@ -50,8 +51,10 @@ preview.html               every colour state, as a mock-up
 - Missing, exits at once, or sends garbage: "not connected".
 - **Starts but never sends anything**: "not connected" after 8 seconds (`FIRST_MESSAGE_MS`). Before 1.9 this left the popup on "Connecting…" forever.
 - Sends a reading then dies within 30s, three times in a row: treated as missing; its next readings are held 5s before being trusted.
-- `v` below `MIN_HELPER_VERSION`: "update the helper" notice.
-- Invalid readings (percentage out of range, not an integer, wrong types) are ignored and the last good theme stays.
+- `v` below `MIN_HELPER_VERSION`, or the pre-protocol `{percentage, is_charging}` shape: "update the helper" notice.
+- Invalid readings (no integer `v`, percentage out of range or not an integer, non-boolean flags) are ignored and the last good theme stays. Extra fields are dropped; a bad estimate becomes `null`; `charging` implies `on_ac`, and `charged` needs mains and never comes with `charging`.
+- **Stuck helper** (sent `hb`, then silent for more than two heartbeats plus 30s): restarted. Its last reading stays until the new helper speaks; a silent new helper shows "not connected" after 8s. Checked by a timer and by the watchdog alarm.
+- A theme that Firefox fails to apply is not recorded as painted, so the next reading paints again.
 
 ## The gauge (redrawn in 1.9, `GAUGE_REV` r6)
 
@@ -105,6 +108,7 @@ All in `extension/theme-colors.js`; `preview.html` shows every state.
 
 - **Linux**: several batteries are weighted by capacity. Peripheral batteries are skipped by `scope=Device`, or by driver name when `scope` is missing (`hid-*`, `hidpp_battery_*`, `wacom_*`, game controllers). A `type=UPS` supply is not a battery. The poll waits with a shell builtin, not a `sleep` process.
 - **Flatpak Firefox** starts the helper inside its sandbox from `~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts/`; `install.sh` puts a second copy there when it finds one. No sandbox permission is changed. Run for real with Flathub Firefox 160 in Docker.
+- **Installers (macOS/Linux)** write each file to a temporary file in the same folder and rename it into place (no write through a symlink, and a running helper keeps its own copy). They replace only files this project installed (a plain file with the helper's marker or the manifest's name), refuse links and look-alikes, and run the installed helper once as a check. Uninstallers remove only our own files.
 - **Snap Firefox** cannot start a helper itself; the desktop portal starts it from the regular location. `install.sh` only prints guidance. Not tested: snapd would not run in Docker.
 - **Windows**: a failed read is no longer reported as "no battery"; after five in a row the helper exits so the extension shows "not connected". `charged` means 100%, on mains, not charging. The manifest uses a path relative to itself. Logic is tested under PowerShell 7 on Linux; nothing has run on Windows.
 - **macOS UPS**: a desktop on a UPS reports no battery (tested against canned `pmset` output).

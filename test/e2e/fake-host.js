@@ -10,6 +10,8 @@
 //                 die-early    send one reading, then exit with an error
 //                 garbage      send bytes that are not a valid message
 //                 exit         exit at once without sending
+//                 wedge        send the first reading, then stay connected
+//                              but never send again (a stuck helper)
 //   log         one line per start / exit, so tests can count launches
 "use strict";
 const fs = require("node:fs");
@@ -54,6 +56,7 @@ if (mode === "garbage") {
     } catch {
       return;
     }
+    if (mode === "wedge" && last !== null) return;
     last = text;
     send(text.trim());
     if (mode === "die-early") setTimeout(() => process.exit(1), 150);

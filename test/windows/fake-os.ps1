@@ -7,13 +7,14 @@
 #               (the fields of SYSTEM_POWER_STATUS), or the word FAIL to make
 #               the read throw
 #   dark        the AppsUseLightTheme value ("0" or "1"); no file = no value
-# Optional: BT_POLL_MS, BT_SLOW_MS, BT_MAX_FAILURES, BT_ESTIMATE_GAP_MS,
+# Optional: BT_POLL_MS, BT_SLOW_MS, BT_MAX_FAILURES, BT_ESTIMATE_GAP_MS, BT_HEARTBEAT_MS,
 # BT_FAKE_PARENT (a process id to report as the helper's parent).
 
 if ($env:BT_POLL_MS) { $PollMs = [int]$env:BT_POLL_MS }
 if ($env:BT_SLOW_MS) { $SlowMs = [int]$env:BT_SLOW_MS }
 if ($env:BT_MAX_FAILURES) { $MaxFailures = [int]$env:BT_MAX_FAILURES }
 if ($env:BT_ESTIMATE_GAP_MS) { $EstimateGapMs = [int]$env:BT_ESTIMATE_GAP_MS }
+if ($env:BT_HEARTBEAT_MS) { $HeartbeatMs = [int]$env:BT_HEARTBEAT_MS }
 
 function Get-PowerStatusBytes {
     $text = [System.IO.File]::ReadAllText((Join-Path $env:BT_FAKE_DIR 'power.json'))
