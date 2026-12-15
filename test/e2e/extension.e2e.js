@@ -58,6 +58,39 @@ test("a fresh install starts in the Address bar style with the badge on", { skip
   });
 });
 
+test("the setup page shows the look first, lists the files, and 'Keep my current theme' really keeps it", { skip }, async () => {
+  await withBrowser({ install: false }, async (b) => {
+    b.setMode("exit"); // no helper yet: the setup situation
+    await b.install();
+    await b.inExtensionPage(`arguments[0](1);`, [], "setup.html");
+    await sleep(800);
+    const page = await b.inPage(`return {
+      bars: [...document.querySelectorAll("#demoBars .bar")].map((e) => ({ label: e.querySelector(".label").textContent, field: getComputedStyle(e.querySelector(".field")).backgroundColor })),
+      files: [...document.querySelectorAll("#files li")].map((e) => e.textContent),
+      uninstall: document.getElementById("uninstall").textContent,
+      consentShown: !document.getElementById("consent").hidden,
+    };`);
+    assert.strictEqual(page.bars.length, 4, "four demo states");
+    assert.strictEqual(new Set(page.bars.map((x) => x.field)).size, 4, `each state has its own field colour: ${JSON.stringify(page.bars)}`);
+    assert.ok(page.files.length >= 2 && page.files.some((f) => f.includes("battery-host")), "files listed");
+    assert.match(page.uninstall, /uninstall/);
+    assert.ok(page.consentShown);
+
+    await b.inPage(`document.getElementById("keepTheme").click();`);
+    await sleep(800);
+    const { settings } = await b.inExtensionPage(`const done = arguments[0]; browser.storage.local.get("settings").then(done);`);
+    assert.strictEqual(settings.enabled, false, "the tint is off");
+    assert.strictEqual(settings.style, "tank", "the rest of the fresh-install choice is kept");
+    // A helper turning up now does not take the theme over.
+    b.setMode("normal");
+    b.setState({ percentage: 50 });
+    await b.inExtensionPage(`const done = arguments[0]; browser.runtime.sendMessage({ type: "retry" }).then(() => done(1), () => done(1));`);
+    await sleep(2500);
+    assert.strictEqual((await b.session()).view.kind, "battery", "the reading arrives");
+    assert.ok(!(await b.theme()).lwtheme, "but the theme is still the user's own");
+  });
+});
+
 test("an update keeps the user's style, and never seeds Address bar over an existing install", { skip }, async () => {
   await withBrowser({ install: false, prefs: { "ui.systemUsesDarkTheme": 1 } }, async (b) => {
     const s = b.setState({ percentage: 42 });
