@@ -7,10 +7,10 @@ const { launch, findFirefox, sleep } = require("./harness.js");
 const C = require("../../extension/theme-colors.js");
 
 const skip = findFirefox() ? false : "no Firefox found (set FIREFOX_BIN)";
-const frameFor = (state) => C.css(C.buildTheme({ dark: true, on_ac: false, ...state }, { style: "ambient" }).raw.frame);
+const frameFor = (state) => C.css(C.buildTheme({ dark: true, on_ac: false, ...state }, { style: "vivid" }).raw.frame);
 
 test("sleep and wake: a frozen browser and helper catch up to the new reading", { skip: skip || (process.platform === "win32" && "needs POSIX signals") }, async () => {
-  const b = await launch();
+  const b = await launch({ style: "vivid" });
   try {
     b.setState({ percentage: 80 });
     await b.waitForTheme((t) => t.frame === frameFor({ percentage: 80 }), "80%");
@@ -31,7 +31,7 @@ test("sleep and wake: a frozen browser and helper catch up to the new reading", 
 });
 
 test("plugging and unplugging quickly ends on the right state without a storm of repaints", { skip }, async () => {
-  const b = await launch();
+  const b = await launch({ style: "vivid" });
   try {
     b.setState({ percentage: 55 });
     await b.waitForTheme((t) => t.frame === frameFor({ percentage: 55 }), "55%");
@@ -54,7 +54,7 @@ test("plugging and unplugging quickly ends on the right state without a storm of
 });
 
 test("three full discharge/charge cycles: one helper, bounded repaints, correct at the end", { skip }, async () => {
-  const b = await launch();
+  const b = await launch({ style: "vivid" });
   try {
     b.setState({ percentage: 100 });
     await b.waitForTheme((t) => t.frame === frameFor({ percentage: 100 }), "100%");
@@ -69,8 +69,14 @@ test("three full discharge/charge cycles: one helper, bounded repaints, correct 
     await b.waitForTheme((t) => t.frame === frameFor(end) && t.gauge.level === 100, "full and plugged in at the end");
     await sleep(1500);
     const repaints = await b.repaints();
-    // Per cycle: 51 gauge steps down + 51 up + the charger change + two flashes (two extra paints each).
-    const ceiling = 3 * (51 + 51 + 2 + 4) + 4;
+    // Per cycle: one paint per change of theme key (2% gauge steps, plus the
+    // urgency steps that time remaining adds on battery, plus the charger
+    // change), two flashes (two extra paints each), and a little slack.
+    let keySteps = 0, lastKey = null;
+    const keyOf = (st) => C.themeKey({ dark: true, on_ac: false, ...st }, { style: "vivid" });
+    for (let p = 100; p >= 0; p--) { const k = keyOf({ percentage: p, minutes_remaining: p * 5 }); if (k !== lastKey) { keySteps++; lastKey = k; } }
+    for (let p = 0; p <= 100; p++) { const k = keyOf({ percentage: p, on_ac: true, charging: true }); if (k !== lastKey) { keySteps++; lastKey = k; } }
+    const ceiling = 3 * (keySteps + 2 + 4) + 4;
     console.log(`# ${sent} readings in 3 cycles -> ${repaints} theme repaints (${(repaints / 3).toFixed(0)} per full cycle)`);
     assert.ok(repaints <= ceiling, `repaints ${repaints} within the expected ${ceiling}`);
     assert.strictEqual(b.helperStarts(), 1, "never reconnected");

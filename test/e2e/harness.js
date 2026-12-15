@@ -93,6 +93,8 @@ function userJs(prefs) {
 //   headless default true; set BATTERY_E2E_HEADFUL=1 to watch
 //   install  default true: load the extension right away
 //   langpack { path, locale }: install a language pack and switch to it first
+//   style    after install, pin settings.style ("tank" | "vivid" | "alert");
+//            default: whatever a fresh install seeds
 async function launch(opts = {}) {
   const firefox = opts.firefox || findFirefox();
   if (!firefox) throw new Error("No Firefox found; set FIREFOX_BIN");
@@ -348,7 +350,10 @@ async function launch(opts = {}) {
     await b.setPref("intl.locale.requested", opts.langpack.locale);
     await sleep(1500);
   }
-  if (opts.install !== false) await b.install();
+  if (opts.install !== false) {
+    await b.install();
+    if (opts.style) await b.setSettings({ style: opts.style });
+  }
   return b;
 }
 
