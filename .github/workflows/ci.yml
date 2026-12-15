@@ -1,20 +1,26 @@
-# PROPOSAL, NOT ACTIVE. GitHub only runs workflows from .github/workflows/.
-# To turn it on: copy this file to .github/workflows/ci.yml and push.
-# Public repositories get these runners free of charge.
+# CI. Gates pull requests and main on: unit tests, web-ext lint, the store zip
+# check and shellcheck (Linux and macOS), plus the real-Firefox end-to-end suite
+# (Linux current release, Linux 140 ESR, macOS current release).
 #
-# What has and has not been run before:
-#   - Every Linux and macOS step below has been run by hand (macOS locally,
-#     Linux in Docker) and passed.
-#   - The Windows job has never run anywhere. It will be the first time the
-#     Windows helper, install.bat and uninstall.bat meet real Windows, so
-#     expect to fix things on the first run. The runner has no battery, so it
-#     proves "starts, installs, speaks the protocol, reports no battery", not
-#     real battery readings.
+# Every test step writes a pass / skip / fail summary (tools/test-summary.js) to
+# the job summary and lists each skipped test with its reason. A skipped test
+# did not run; it is never counted as passed.
+#
+# The Windows job has never run anywhere. It is not part of the gate: start it
+# by hand (Actions > CI > Run workflow, tick "windows"). Expect to fix things on
+# its first run. The runner has no battery, so it can only prove "starts,
+# installs, speaks the protocol, reports no battery".
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: "Also run the Windows helper job (never run before; not part of the gate)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -34,8 +40,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - name: Install the pinned web-ext (package-lock.json)
+        run: npm ci
       - name: Unit tests (helpers, colour model, installers, package promises)
-        run: npm test
+        run: >-
+          node --test
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/unit.tap"
+          test/*.test.js
+      - name: Unit test summary (pass / skip / fail)
+        if: ${{ !cancelled() }}
+        run: node tools/test-summary.js "$RUNNER_TEMP/unit.tap" "Unit tests, ${{ matrix.os }}" --min-tests 50
       - name: web-ext lint
         run: npm run lint
       - name: Store zip matches extension/
@@ -80,19 +96,29 @@ jobs:
         if: matrix.firefox == 'preinstalled'
         run: echo "FIREFOX_BIN=/Applications/Firefox.app/Contents/MacOS/firefox" >> "$GITHUB_ENV"
       - name: Arabic language pack for the right-to-left test
-        continue-on-error: true
+        # Optional: without it the RTL test skips, and the summary below says so.
         run: |
           v="$("$FIREFOX_BIN" --version | sed 's/[^0-9]*\([0-9][0-9.a-z]*\).*/\1/')"
           os=$([ "$RUNNER_OS" = macOS ] && echo mac || echo linux-x86_64)
-          curl -fsSL "https://ftp.mozilla.org/pub/firefox/releases/$v/$os/xpi/ar.xpi" -o "$RUNNER_TEMP/ar.xpi" \
-            && echo "BATTERY_E2E_RTL_LANGPACK=$RUNNER_TEMP/ar.xpi" >> "$GITHUB_ENV"
+          if curl -fsSL "https://ftp.mozilla.org/pub/firefox/releases/$v/$os/xpi/ar.xpi" -o "$RUNNER_TEMP/ar.xpi"; then
+            echo "BATTERY_E2E_RTL_LANGPACK=$RUNNER_TEMP/ar.xpi" >> "$GITHUB_ENV"
+          else
+            echo "::warning title=RTL not tested::No Arabic language pack for Firefox $v; the right-to-left test will be skipped."
+          fi
       - name: End-to-end tests (real Firefox, fake and real helper)
         run: |
           "$FIREFOX_BIN" --version
-          npm run test:e2e
+          node --test --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/e2e.tap" \
+            test/e2e/*.e2e.js
+      - name: End-to-end summary (pass / skip / fail)
+        if: ${{ !cancelled() }}
+        run: node tools/test-summary.js "$RUNNER_TEMP/e2e.tap" "End-to-end, ${{ matrix.name }}" --min-tests 15
 
   windows:
-    name: Windows helper on real Windows (first real run)
+    name: Windows helper on real Windows (manual, never run before)
+    if: github.event_name == 'workflow_dispatch' && inputs.windows
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
