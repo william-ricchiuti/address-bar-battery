@@ -65,8 +65,21 @@ function findRunner() {
   return { kind: "docker", id: r.stdout.trim() };
 }
 
+// The shipped helper has no test seam. Tests run a copy with one added line
+// that dot-sources the fake OS reads (BATTERY_THEME_TEST_HOOK) just before
+// the helper starts, kept in the work folder and never shipped.
+const HOOK_LINE = "if ($env:BATTERY_THEME_TEST_HOOK) { . $env:BATTERY_THEME_TEST_HOOK }";
+const START_LINE = "$script:Stdout = [Console]::OpenStandardOutput()";
+let testHost = null;
+
 test.before(() => {
   workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bt-win-")));
+  const shipped = fs.readFileSync(path.join(ROOT, ...HOST_REL), "utf8");
+  if (!shipped.includes(START_LINE)) throw new Error("battery-host.ps1 no longer has the start line the test copy hooks in before");
+  const hostDir = path.join(workDir, "host");
+  fs.mkdirSync(hostDir);
+  testHost = path.join(hostDir, "battery-host.ps1");
+  fs.writeFileSync(testHost, shipped.replace(START_LINE, `${HOOK_LINE}\n\n${START_LINE}`));
   runner = findRunner();
 });
 
@@ -80,14 +93,19 @@ const repoPath = (parts) => (runner.kind === "docker" ? `/repo/${parts.join("/")
 const seenPath = (dir) => (runner.kind === "docker" ? `/work/${path.basename(dir)}` : dir);
 
 // Command line that runs the helper with the given environment additions.
+// With the test hook in env it runs the hooked test copy; without, the
+// shipped file.
 function command(args, env) {
   const ps = ["-NoProfile", "-NonInteractive"];
+  const file = env.BATTERY_THEME_TEST_HOOK
+    ? (runner.kind === "docker" ? "/work/host/battery-host.ps1" : testHost)
+    : repoPath(HOST_REL);
   if (runner.kind === "docker") {
     const e = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    return { cmd: "docker", argv: ["exec", "-i", ...e, runner.id, "pwsh", ...ps, "-File", repoPath(HOST_REL), ...args], env: process.env };
+    return { cmd: "docker", argv: ["exec", "-i", ...e, runner.id, "pwsh", ...ps, "-File", file, ...args], env: process.env };
   }
   if (process.platform === "win32") ps.push("-ExecutionPolicy", "Bypass");
-  return { cmd: runner.exe, argv: [...ps, "-File", repoPath(HOST_REL), ...args], env: { ...process.env, ...env } };
+  return { cmd: runner.exe, argv: [...ps, "-File", file, ...args], env: { ...process.env, ...env } };
 }
 
 let counter = 0;
@@ -186,6 +204,14 @@ const ps = (name, fn) =>
 // ---------------------------------------------------------------------------
 // Static checks (no PowerShell needed)
 // ---------------------------------------------------------------------------
+
+test("the shipped helper loads no code named by the environment", () => {
+  const text = fs.readFileSync(path.join(ROOT, ...HOST_REL), "utf8");
+  assert.ok(!/TEST_HOOK/.test(text), "no test hook in the shipped helper");
+  // Dot-sourcing or invoking a path taken from an environment variable.
+  assert.ok(!/(^|[\s;{(])[.&]\s+\$env:/im.test(text), "nothing is dot-sourced or invoked from $env:");
+  assert.ok(!/Invoke-Expression|\biex\b/i.test(text), "no Invoke-Expression");
+});
 
 test("scripts are ASCII; batch files use CRLF and no delayed expansion", () => {
   for (const f of ["battery-host.ps1", "battery-host.bat", "install.bat", "uninstall.bat"]) {

@@ -39,8 +39,9 @@ $MaxFailures = 5        # failed reads in a row before giving up (exit 1)
 $EstimateGapMs = 60000  # a change in the time estimate alone is sent at most this often
 
 # ---------------------------------------------------------------------------
-# OS reads. These three functions are the only code that touches Windows, and
-# the test hook at the end of the definitions can replace them.
+# OS reads. These three functions are the only code that touches Windows. (The
+# tests run a copy of this file that replaces them with fakes; the shipped
+# file has no such seam.)
 # ---------------------------------------------------------------------------
 
 $script:PowerApi = $null
@@ -329,10 +330,6 @@ function Invoke-Host {
         }
     }
 }
-
-# Test seam: a script named here is dot-sourced and may replace the OS read
-# functions and the timing values above. Not used in normal operation.
-if ($env:BATTERY_THEME_TEST_HOOK) { . $env:BATTERY_THEME_TEST_HOOK }
 
 $script:Stdout = [Console]::OpenStandardOutput()
 $exitCode = 1
