@@ -1,8 +1,8 @@
 # Address Bar Battery
 
-A battery indicator for Firefox. Fresh installs start in the Address bar style: the browser chrome stays neutral, the address field tints with your charge, and the toolbar button shows the exact percentage. Gauge style keeps the older vivid tab-strip fill; Alert only stays neutral until the battery is low. Optional threshold notifications cover full-screen Firefox, where the tab strip and toolbar are hidden.
+A battery indicator for Firefox (formerly Battery Theme). Fresh installs start in the Address bar style: the browser chrome stays neutral, the address field tints with your charge, and the toolbar button shows the exact percentage. Gauge style keeps the older vivid tab-strip fill; Alert only stays neutral until the battery is low. Optional threshold notifications cover full-screen Firefox, where the tab strip and toolbar are hidden.
 
-![Address Bar Battery at 20%](docs/screenshots/1.9/2-low-dark.png)
+![Address Bar Battery at 82%: the address field is green and the toolbar button shows 82](docs/screenshots/2.0/1-healthy-dark.png)
 
 Firefox can't read the battery on its own, so there are two parts:
 
@@ -11,7 +11,7 @@ Firefox can't read the battery on its own, so there are two parts:
 
 | System | Status |
 | --- | --- |
-| macOS | Tested on macOS with Firefox 140 ESR, 160 and 161. Reacts to the charger within about a second. |
+| macOS | Tested on macOS with Firefox 140 ESR, 160, 161 and 162. Reacts to the charger within about a second. |
 | Linux | The helper has been run under real Linux Firefox (153 ESR and 160, in Docker) against a simulated battery, but not yet on a real Linux laptop. Checks the battery every 5 seconds. |
 | Linux, Flatpak Firefox | Works: the installer puts a second copy of the helper where a Flatpak Firefox looks. Tested with Flathub's Firefox 160. |
 | Linux, Snap Firefox | Untested. A Snap Firefox asks the desktop to start the helper and may show an "Allow" dialog the first time; this needs Ubuntu's desktop portal. |

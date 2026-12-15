@@ -62,7 +62,7 @@ preview.html               every colour state, as a mock-up
 Two parts, both in the generated image (`gaugeSvg` in `theme-colors.js`):
 
 1. **The fill.** The theme's `frame` colour tints the strip (at least 20% strength), and the image covers everything past the charge level with the neutral strip colour. A glow and a bright 2px edge mark the level.
-2. **The meter line.** A 3px line along the very top edge of the window, cut into ten cells, bright up to the level and faint beyond. Tabs never reach the top few pixels, so the level stays readable when the fill is short enough to hide behind the active tab (below about 20% on a normal window).
+2. **The rail** (2.0; the 1.9 meter line). An 8px coloured line along the very top edge of the window, cut into ten cells, in the state colour up to the level (green / amber / orange / red; blue while charging from 30%) over a faint full-width track. Tabs never reach the top few pixels, so the level stays readable when the fill is short enough to hide behind the active tab. In light mode every rail colour is darkened (same hue and chroma) to stand out at least 3:1 against every strip tint it can sit on (`test/gauge-contrast.test.js`); the prototype's colours fell to 1.55:1.
 
 Why it changed: real-window screenshots showed the 1.8 full-height cell dividers running through tab labels, the gauge vanishing behind the active tab at low levels, and a stripe down the sidebar with vertical tabs.
 
@@ -214,6 +214,19 @@ On release Firefox an extension cannot outline or separately colour inactive tab
 
 `userChrome/install-userchrome.sh` picks the profile named by the `[Install…]` section of `profiles.ini`. On current Firefox the profile marked `Default=1` is usually an old unused one, which the pre-1.9 installer would have chosen. With Firefox and Developer Edition both installed it asks, or takes `--all`.
 
+## Release 2.0.0 checklist
+
+Done in the repository (Packages 0 to 8, merged in order):
+- Version `2.0.0` in `extension/manifest.json`; `npm run build` gives `web-ext-artifacts/address_bar_battery-2.0.0.zip`.
+- Update path from the real 1.9.0 code checked in real Firefox: `node tools/check-update-path.js <1.9.0 extension dir>` (instructions in the file). Settings kept, Quiet read as Alert only, untouched installs get Gauge, a 1.9.0 extension accepts a 2.0 helper.
+- Store screenshots in `docs/screenshots/2.0/`; listing text, version notes, captions and reviewer notes in `docs/amo-listing.md`.
+- Repository links point at `github.com/william-ricchiuti/address-bar-battery`; GitHub still answers the old raw install URL that 1.9.0 shows.
+
+Will's steps (each needs his own action; none is done by an agent):
+1. Tag the merged `main` as `v2.0.0` and make a GitHub release with the zip. Then, in a follow-up commit, set `REF="v2.0.0"` in `install.sh` and point `setup-help.js` and the README install commands at the tag, so new installs fetch the released helper rather than `main` (until then the checksums stop a mismatched download, but `main` can move ahead of the store version).
+2. In the AMO developer hub for the existing listing: upload `address_bar_battery-2.0.0.zip` as a new version, paste the version notes, update name, summary, description, tags and screenshots from `docs/amo-listing.md`. Check whether the slug can change and whether the old one redirects; never create a second listing.
+3. Optional before submitting: run the manual Windows CI job once (Actions > CI > Run workflow, tick "windows") and a real-MacBook check of the userChrome full-screen companion (still marked experimental).
+
 ## Open items
 
 - **Windows** is unverified end to end. See "CI".
@@ -222,6 +235,6 @@ On release Firefox an extension cannot outline or separately colour inactive tab
 - KDE, Xfce and other desktops: light/dark now comes from Firefox itself, which was verified on macOS and headless Linux only.
 - Real sleep/wake and a real unplug were simulated (frozen processes, fake `pmset` events).
 - Forced-colours / Windows high-contrast mode has not been looked at.
-- The popup store screenshot (`docs/screenshots/5-popup-dark.png`) still shows the 1.8 gauge behind the popup; a headless capture cannot include the popup panel.
+- There is no 2.0 popup screenshot: a headless capture cannot include the popup panel. Take it by hand if the listing needs one.
 - How the optional tab outlines look in a real profile has still not been reviewed.
 - `preview.html` is a mock-up and does not draw the meter line.
