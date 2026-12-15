@@ -244,62 +244,52 @@ function savePainted() {
 //       | { kind: "old-helper" }
 let lastView = null; // re-rendered when settings change
 
-const NOTIFY_REPEAT_MS = 15 * 60 * 1000;
-const NOTIFY_SNOOZE_MS = 30 * 60 * 1000;
-
-function validMinutes(state) {
-  return Number.isInteger(state.minutes_remaining) && state.minutes_remaining >= 0 && state.minutes_remaining <= 10080
-    ? state.minutes_remaining : null;
+// When to notify is decided by Colors.notifyStep (tested in
+// test/notifications.test.js); this only keeps the record and shows it. A
+// band only counts as notified once a notification was really shown, so
+// granting the permission later still gets the next warning.
+function keepNotified(next) {
+  if (JSON.stringify(next) === JSON.stringify(notified)) return;
+  notified = next;
+  browser.storage.session.set({ notified }).catch(() => {});
 }
 
 async function maybeNotify(previous, state) {
-  const mode = settings.notify;
-  if (state.on_ac || state.charging || state.charged) {
-    if (Object.keys(notified).length) {
-      notified = {};
-      browser.storage.session.set({ notified }).catch(() => {});
-    }
-    return;
-  }
-  if (mode === "off") return;
-  if (state.percentage > 25) delete notified.low;
-  if (state.percentage > 15) delete notified.critical;
-  const mins = validMinutes(state);
-  const criticalDue = state.percentage <= 10 || (mins !== null && mins <= 30);
-  const lowDue = mode === "thresholds" && (state.percentage <= 20 || (mins !== null && mins <= 60));
   const now = Date.now();
-  let band = null;
-  if (criticalDue && (!notified.critical || now - notified.critical >= NOTIFY_REPEAT_MS) &&
-      (!notified.snoozeUntil || now >= notified.snoozeUntil)) band = "critical";
-  else if (lowDue && !criticalDue && !notified.low) band = "low";
-  browser.storage.session.set({ notified }).catch(() => {});
-  if (!band) return;
+  const step = Colors.notifyStep({ mode: settings.notify, state, notified, now });
+  if (!step.band) return keepNotified(step.notified);
   let granted = false;
   try { granted = await browser.permissions.contains({ permissions: ["notifications"] }); } catch (err) {}
-  if (!granted || !browser.notifications) return;
-  const time = mins === null ? null : `about ${Colors.describeState(state).time}`;
-  const title = band === "critical" ? `Battery ${state.percentage}%` : `Battery ${state.percentage}%`;
-  const action = band === "critical" ? "Plug in now." : "Plug in soon.";
-  const message = [time, state.low_power ? "Low Power Mode" : null, action].filter(Boolean).join(" · ");
-  try {
-    await browser.notifications.create("battery-gauge-low", {
-      type: "basic",
-      iconUrl: browser.runtime.getURL("icons/icon.svg"),
-      title,
-      message,
-    });
-    notified[band] = now;
-    if (band === "critical") notified.low = notified.low || now;
-    browser.storage.session.set({ notified }).catch(() => {});
-  } catch (err) {
-    console.warn("Address Bar Battery: notification failed:", err);
+  let shown = false;
+  if (granted && browser.notifications) {
+    const mins = Number.isInteger(state.minutes_remaining) ? state.minutes_remaining : null;
+    const time = mins === null ? null : `about ${Colors.describeState(state).time}`;
+    const action = step.band === "critical" ? "Plug in now." : "Plug in soon.";
+    const message = [time, state.low_power ? "Low Power Mode" : null, action].filter(Boolean).join(" · ");
+    try {
+      await browser.notifications.create("battery-gauge-low", {
+        type: "basic",
+        iconUrl: browser.runtime.getURL("icons/icon.svg"),
+        title: `Battery ${state.percentage}%`,
+        message,
+      });
+      shown = true;
+    } catch (err) {
+      console.warn("Address Bar Battery: notification failed:", err);
+    }
   }
+  if (shown) return keepNotified(step.notified);
+  // Not shown: keep the re-arming the step did, but undo the stamps it just
+  // added (they carry this step's `now`).
+  const next = { ...step.notified };
+  for (const k of ["low", "critical"]) if (next[k] === now) delete next[k];
+  keepNotified(next);
 }
 
 if (browser.notifications) {
   const snooze = (id) => {
     if (id !== "battery-gauge-low") return;
-    notified.snoozeUntil = Date.now() + NOTIFY_SNOOZE_MS;
+    notified = Colors.snoozeNotified(notified, Date.now());
     browser.storage.session.set({ notified }).catch(() => {});
   };
   if (browser.notifications.onClicked) browser.notifications.onClicked.addListener(async (id) => {
