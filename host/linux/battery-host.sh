@@ -4,8 +4,16 @@
 # Reads the battery from sysfs (/sys/class/power_supply), which needs no
 # extra packages. sysfs cannot notify a shell script of changes, so this
 # polls every $BATTERY_THEME_POLL seconds (default 5). A poll is a handful of
-# small file reads with no process spawned, so it costs next to nothing, and
-# a message is only written when the state actually changes.
+# small file reads with no process spawned, so it costs next to nothing. A
+# message is written when the state changes, and the unchanged state is
+# re-sent at least every $BATTERY_THEME_HEARTBEAT seconds (default 60; sent
+# as "hb"), so the extension can tell a quiet helper from a stuck one.
+#
+# "No battery" is only reported when sysfs is readable and lists no laptop
+# battery. A laptop battery whose level cannot be read, or a sysfs that is not
+# there, is never turned into "no battery": that reading is skipped and the
+# last one stands, and after $MAX_FAILURES unreadable polls in a row the helper
+# exits, so the extension shows "helper not connected" instead.
 #
 # Light/dark (gsettings) and power-saver mode (powerprofilesctl) do spawn a
 # process, so they are refreshed once a minute instead. Both are optional.
@@ -16,6 +24,9 @@
 SYSFS="${BATTERY_THEME_SYSFS:-/sys/class/power_supply}"
 POLL="${BATTERY_THEME_POLL:-5}"
 SLOW_EVERY=12 # refresh dark / low-power every this many polls
+HEARTBEAT="${BATTERY_THEME_HEARTBEAT:-60}"
+case "$HEARTBEAT" in ''|*[!0-9]*|0) HEARTBEAT=60 ;; esac
+MAX_FAILURES=3
 
 emit() {
     local message="$1"
@@ -62,8 +73,10 @@ read_state() {
     local d type scope status
     local count=0 cap_sum=0 now_sum=0 full_sum=0 rate_sum=0 have_energy=1
     local on_ac=false charging=false charged=false any_discharging=false all_full=true
-    local percentage=null minutes=null
+    local percentage=null minutes=null unreadable=0
 
+    # Returns 1 (and prints nothing) when the state cannot be read.
+    [ -d "$SYSFS" ] && [ -r "$SYSFS" ] && [ -x "$SYSFS" ] || return 1
     for d in "$SYSFS"/*; do
         [ -d "$d" ] || continue
         read_file "$d/type"; type="$REPLY"
@@ -86,7 +99,10 @@ read_state() {
                     esac
                 fi
                 read_file "$d/capacity"
-                is_uint "$REPLY" || continue
+                if ! is_uint "$REPLY"; then
+                    unreadable=$((unreadable + 1))
+                    continue
+                fi
                 count=$((count + 1))
                 cap_sum=$((cap_sum + REPLY))
 
@@ -123,8 +139,10 @@ read_state() {
     done
 
     if [ "$count" -eq 0 ]; then
-        printf '{"v":1,"has_battery":false,"percentage":null,"on_ac":true,"charging":false,"charged":false,"minutes_remaining":null,"low_power":%s,"dark":%s}' \
-            "$low_power" "$dark"
+        # A laptop battery is there but its level cannot be read: unknown.
+        [ "$unreadable" -gt 0 ] && return 1
+        printf '{"v":1,"has_battery":false,"percentage":null,"on_ac":true,"charging":false,"charged":false,"minutes_remaining":null,"low_power":%s,"dark":%s,"hb":%s}' \
+            "$low_power" "$dark" "$HEARTBEAT"
         return
     fi
 
@@ -155,35 +173,52 @@ read_state() {
         fi
     fi
 
-    printf '{"v":1,"has_battery":true,"percentage":%s,"on_ac":%s,"charging":%s,"charged":%s,"minutes_remaining":%s,"low_power":%s,"dark":%s}' \
-        "$percentage" "$on_ac" "$charging" "$charged" "$minutes" "$low_power" "$dark"
+    printf '{"v":1,"has_battery":true,"percentage":%s,"on_ac":%s,"charging":%s,"charged":%s,"minutes_remaining":%s,"low_power":%s,"dark":%s,"hb":%s}' \
+        "$percentage" "$on_ac" "$charging" "$charged" "$minutes" "$low_power" "$dark" "$HEARTBEAT"
 }
 
+# Sends the state if it changed or the heartbeat is due. Returns 1 when the
+# state could not be read; nothing is sent then and the last reading stands.
 last_state=""
+last_sent=-1
+failures=0
 send_state() {
     local msg
-    msg="$(read_state)"
-    if [ "$msg" != "$last_state" ]; then
+    if ! msg="$(read_state)"; then
+        failures=$((failures + 1))
+        return 1
+    fi
+    failures=0
+    if [ "$msg" != "$last_state" ] || [ "$last_sent" -lt 0 ] || [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ]; then
         emit "$msg"
         last_state="$msg"
+        last_sent=$SECONDS
     fi
 }
 
 refresh_slow
 
 # --once: print one framed message and exit. --json: print the bare state.
+# Both exit 3, printing nothing, when the state cannot be read.
 if [ "$1" = "--once" ]; then
-    send_state
+    send_state || exit 3
     exit 0
 fi
 if [ "$1" = "--json" ]; then
-    read_state
+    read_state || exit 3
     echo
     exit 0
 fi
 
-# First reading goes out immediately.
-send_state
+# First reading goes out immediately. If sysfs cannot be read, try a couple
+# more times, then give up rather than report something made up.
+until send_state; do
+    if [ "$failures" -ge "$MAX_FAILURES" ]; then
+        echo "battery-host: could not read the battery state from $SYSFS" >&2
+        exit 1
+    fi
+    sleep 1
+done
 
 # Poll loop in the background; the main process stays in the foreground
 # reading stdin, which is the arrangement Firefox reliably keeps open.
@@ -233,6 +268,13 @@ pause() {
             refresh_slow
         fi
         send_state
+        if [ "$failures" -ge "$MAX_FAILURES" ]; then
+            # Unreadable for a while: stop, so the extension stops showing
+            # the last reading and says the helper is not connected.
+            echo "battery-host: battery state unreadable $failures times in a row, exiting" >&2
+            pkill -P "$main_pid" 2>/dev/null
+            exit 0
+        fi
     done
 ) </dev/null &
 loop_pid=$!

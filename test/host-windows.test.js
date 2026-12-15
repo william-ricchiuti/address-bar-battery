@@ -269,7 +269,7 @@ test("manifest, wrapper, installer and uninstaller agree on names and paths", ()
 ps("discharging with an estimate, dark apps", () => {
   assert.deepStrictEqual(jsonFor(DISCHARGING, 0), {
     v: 1, has_battery: true, percentage: 78, on_ac: false, charging: false, charged: false,
-    minutes_remaining: 192, low_power: false, dark: true,
+    minutes_remaining: 192, low_power: false, dark: true, hb: 60,
   });
 });
 
@@ -277,14 +277,14 @@ ps("charging: no estimate, light apps", () => {
   // Windows can leave a stale number in the estimate while charging.
   assert.deepStrictEqual(jsonFor({ ...CHARGING, seconds: 4000 }, 1), {
     v: 1, has_battery: true, percentage: 41, on_ac: true, charging: true, charged: false,
-    minutes_remaining: null, low_power: false, dark: false,
+    minutes_remaining: null, low_power: false, dark: false, hb: 60,
   });
 });
 
 ps("full on mains is charged; light/dark unknown is null", () => {
   assert.deepStrictEqual(jsonFor(FULL), {
     v: 1, has_battery: true, percentage: 100, on_ac: true, charging: false, charged: true,
-    minutes_remaining: null, low_power: false, dark: null,
+    minutes_remaining: null, low_power: false, dark: null, hb: 60,
   });
 });
 
@@ -296,7 +296,7 @@ ps("plugged in but not charging (held below full)", () => {
 ps("no battery", () => {
   assert.deepStrictEqual(jsonFor(NO_BATTERY, 0), {
     v: 1, has_battery: false, percentage: null, on_ac: true, charging: false, charged: false,
-    minutes_remaining: null, low_power: false, dark: true,
+    minutes_remaining: null, low_power: false, dark: true, hb: 60,
   });
 });
 
@@ -408,6 +408,16 @@ ps("estimate changes are sent once the gap has passed; light/dark is re-read", a
   }
 });
 
+ps("an unchanged state is re-sent on the heartbeat, with hb", async () => {
+  const h = start(fakeDir(DISCHARGING, 0), { BT_POLL_MS: "100", BT_HEARTBEAT_MS: "1000" });
+  try {
+    assert.ok(await h.until(() => h.messages().length >= 3, 8000), `re-sent while unchanged: ${h.messages().length} messages, ${h.stderr()}`);
+    assert.ok(h.messages().every((m) => m.hb === 1 && m.percentage === 78));
+  } finally {
+    await h.stop();
+  }
+});
+
 ps("repeated failed reads end the helper with a non-zero exit code", async () => {
   const dir = fakeDir(DISCHARGING, 0);
   const h = start(dir, { BT_POLL_MS: "100", BT_MAX_FAILURES: "4" });
@@ -507,7 +517,7 @@ ps("without the hook: a real reading on Windows, a non-zero exit elsewhere", () 
   if (process.platform === "win32") {
     assert.strictEqual(r.status, 0, r.stderr.toString());
     const s = JSON.parse(r.stdout.toString("utf8"));
-    assert.deepStrictEqual(Object.keys(s), ["v", "has_battery", "percentage", "on_ac", "charging", "charged", "minutes_remaining", "low_power", "dark"]);
+    assert.deepStrictEqual(Object.keys(s), ["v", "has_battery", "percentage", "on_ac", "charging", "charged", "minutes_remaining", "low_power", "dark", "hb"]);
     assert.strictEqual(s.v, 1);
     for (const k of ["has_battery", "on_ac", "charging", "charged", "low_power"]) assert.strictEqual(typeof s[k], "boolean", k);
     if (s.has_battery) assert.ok(Number.isInteger(s.percentage) && s.percentage >= 0 && s.percentage <= 100);

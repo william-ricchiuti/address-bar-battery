@@ -46,7 +46,7 @@ const acLine = (rest) => `Now drawing from 'AC Power'\n -InternalBattery-0 (id=1
 test("discharging with estimate", () => {
   assert.deepStrictEqual(stateFor(line("78%; discharging; 3:12 remaining present: true"), { dark: true }), {
     v: 1, has_battery: true, percentage: 78, on_ac: false, charging: false, charged: false,
-    minutes_remaining: 192, low_power: false, dark: true,
+    minutes_remaining: 192, low_power: false, dark: true, hb: 60,
   });
 });
 
@@ -122,14 +122,61 @@ test("desktop Mac on a UPS: the UPS is not treated as a laptop battery", () => {
   assert.deepStrictEqual([onUps.has_battery, onUps.percentage], [false, null]);
 });
 
-test("odd pmset output: empty, garbage, 0% and 100% all give a valid message", () => {
-  for (const text of ["", "pmset: command failed\n", "Now drawing from 'Battery Power'\n"]) {
-    const s = stateFor(text);
-    assert.strictEqual(s.has_battery, false, JSON.stringify(text));
-    assert.strictEqual(s.v, 1);
+test("unreadable pmset output is unknown, never 'no battery'; 0% and 100% are fine", () => {
+  for (const text of [
+    "",
+    "pmset: command failed\n",
+    "Now drawing from 'Battery Power'\n",
+    "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\tpresent: true\n",
+  ]) {
+    const r = spawnSync("/bin/bash", [HOST, "--json"], { env: env(fakeDir(text)), encoding: "utf8" });
+    assert.strictEqual(r.status, 3, `${JSON.stringify(text)}: exit 3`);
+    assert.strictEqual(r.stdout, "", `${JSON.stringify(text)}: prints no state`);
   }
   const zero = stateFor("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t0%; discharging; (no estimate) present: true\n");
   assert.deepStrictEqual([zero.has_battery, zero.percentage, zero.minutes_remaining], [true, 0, null]);
   const full = stateFor("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining present: true\n");
   assert.deepStrictEqual([full.percentage, full.charged, full.on_ac], [100, true, true]);
+});
+
+// ---------------------------------------------------------------------------
+// Unreadable at start or mid-stream, and the heartbeat
+// ---------------------------------------------------------------------------
+
+function stream(dir, extraEnv) {
+  const child = spawn("/bin/bash", [HOST], { env: env(dir, extraEnv) });
+  const chunks = [];
+  child.stdout.on("data", (c) => chunks.push(c));
+  const exited = new Promise((r) => child.on("exit", (code) => r(code)));
+  return { child, exited, messages: () => decode(Buffer.concat(chunks)) };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const within = (p, ms) => Promise.race([p, wait(ms).then(() => "timeout")]);
+
+test("a helper that cannot read pmset at start sends nothing and exits", async () => {
+  const s = stream(fakeDir("pmset: command failed\n"), {});
+  const code = await within(s.exited, 8000);
+  assert.strictEqual(code, 1, "exits with an error after a few tries");
+  assert.deepStrictEqual(s.messages(), [], "never claims there is no battery");
+});
+
+test("unreadable for a while mid-stream: the last reading stands, then the helper exits", async () => {
+  const dir = fakeDir(line("55%; discharging; 2:00 remaining present: true"));
+  const s = stream(dir, { BATTERY_THEME_HEARTBEAT: "1" });
+  await wait(1500);
+  assert.ok(s.messages().length >= 1);
+  fs.writeFileSync(path.join(dir, "batt.next"), "pmset: command failed\n");
+  const code = await within(s.exited, 10000);
+  assert.notStrictEqual(code, "timeout", "the helper gives up instead of running on with no reading");
+  assert.ok(s.messages().every((m) => m.has_battery === true && m.percentage === 55), "no 'no battery' message was ever sent");
+});
+
+test("an unchanged state is re-sent on the heartbeat, with hb", async () => {
+  const s = stream(fakeDir(line("55%; discharging; 2:00 remaining present: true")), { BATTERY_THEME_HEARTBEAT: "2" });
+  await wait(5500);
+  s.child.stdin.end();
+  const m = s.messages();
+  assert.ok(m.length >= 2, `re-sent while unchanged (${m.length} messages in 5.5 s)`);
+  assert.ok(m.every((x) => x.hb === 2 && x.percentage === 55));
+  await within(s.exited, 3000);
 });
