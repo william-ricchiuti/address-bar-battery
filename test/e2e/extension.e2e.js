@@ -392,6 +392,8 @@ test("right-to-left Firefox mirrors the gauge", { skip }, async (t) => {
   await withBrowser({ install: false, langpack: { path: langpack, locale: "ar" } }, async (b) => {
     b.setState({ percentage: 30 });
     await b.install();
+    // A fresh install seeds Address bar, which draws no gauge: pin Gauge.
+    await b.setSettings({ style: "vivid" });
     const th = await b.waitForTheme((t) => t.gauge && t.gauge.level === 30, "gauge");
     assert.strictEqual(th.gauge.variant, "r", "mirrored variant requested");
     assert.strictEqual(await b.chrome(`return document.documentElement.matches(":-moz-locale-dir(rtl)");`), true);
