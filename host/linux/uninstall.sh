@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes the Battery Theme native messaging host installed by install.sh:
+# Removes the Address Bar Battery native messaging host installed by install.sh:
 # the regular copy and, if there is one, the copy made for a Flatpak Firefox.
 # Nothing else in those folders is touched.
 
@@ -17,7 +17,7 @@ for f in "$HOST_DIR/battery-host.sh" "$MANIFEST" \
         rm -f "$f"
         echo "Removed $f"
     else
-        echo "Left alone: $f (not installed by Battery Theme, or a link)"
+        echo "Left alone: $f (not installed by Address Bar Battery, or a link)"
     fi
 done
 rmdir "$HOST_DIR" 2>/dev/null || true

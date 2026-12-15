@@ -1,5 +1,5 @@
 @echo off
-REM Removes the Battery Theme native messaging host for the current user:
+REM Removes the Address Bar Battery native messaging host for the current user:
 REM the registry key and the three files install.bat created, then the
 REM battery-theme folder if nothing else is left in it. Touches nothing else.
 REM
@@ -14,7 +14,7 @@ set "RESULT=0"
 
 if not defined LOCALAPPDATA goto :no_localappdata
 
-echo Removing the Battery Theme helper...
+echo Removing the Address Bar Battery helper...
 
 reg query "%REG_KEY%" >nul 2>&1
 if errorlevel 1 goto :files

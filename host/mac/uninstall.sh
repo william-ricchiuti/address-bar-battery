@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes the Battery Theme native messaging host installed by install.sh.
+# Removes the Address Bar Battery native messaging host installed by install.sh.
 # Firefox stops the running host by itself when the extension is removed or
 # the browser quits. Only files this project installed are removed.
 
@@ -13,7 +13,7 @@ for f in "$DEST_DIR/battery-host.sh" "$DEST_DIR/com.williamricchiuti.batterythem
         rm -f "$f"
         echo "Removed $f"
     else
-        echo "Left alone: $f (not installed by Battery Theme, or a link)"
+        echo "Left alone: $f (not installed by Address Bar Battery, or a link)"
     fi
 done
 echo "Done."

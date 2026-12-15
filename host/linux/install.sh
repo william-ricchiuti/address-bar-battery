@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the Battery Theme native messaging host on Linux (per user, no sudo).
+# Installs the Address Bar Battery native messaging host on Linux (per user, no sudo).
 #   script   -> ~/.local/share/battery-theme/battery-host.sh
 #   manifest -> ~/.mozilla/native-messaging-hosts/
 #
@@ -85,7 +85,7 @@ install_host() {
     mkdir -p "$script_dir" "$manifest_dir"
     for f in "$script_dir/battery-host.sh:$HELPER_MARK" "$manifest_dir/$NAME.json:$MANIFEST_MARK"; do
         if ! ours_or_absent "${f%%:*}" "${f#*:}"; then
-            echo "Not installing: ${f%%:*} already exists and was not installed by Battery Theme" >&2
+            echo "Not installing: ${f%%:*} already exists and was not installed by Address Bar Battery" >&2
             echo "(or it is a link). Move it away and run this again." >&2
             exit 1
         fi
@@ -98,7 +98,7 @@ install_host() {
     put_file - "$manifest_dir/$NAME.json" 644 <<JSON
 {
     "name": "$NAME",
-    "description": "Native messaging host for Battery Theme extension",
+    "description": "Native messaging host for Address Bar Battery extension",
     "path": "$escaped/battery-host.sh",
     "type": "stdio",
     "allowed_extensions": ["battery-theme@willy.dev"]
@@ -140,7 +140,7 @@ if has_snap_firefox; then
     echo "Snap Firefox found. Nothing extra was installed for it: a Snap Firefox"
     echo "  cannot start the helper itself and instead asks the desktop to start"
     echo "  it from the regular location above."
-    echo "  - The first time, a dialog may ask whether Battery Theme may launch"
+    echo "  - The first time, a dialog may ask whether Address Bar Battery may launch"
     echo "    $NAME. Choose Allow."
     echo "    (Ubuntu 22.04 to 25.10 ask once; 26.04 is not expected to ask.)"
     echo "  - This relies on Ubuntu's desktop portal (xdg-desktop-portal, there"
@@ -163,4 +163,4 @@ case "$check" in
 esac
 
 echo ""
-echo "Done. Open the Battery Theme popup in Firefox and choose Try again."
+echo "Done. Open the Address Bar Battery popup in Firefox and choose Try again."

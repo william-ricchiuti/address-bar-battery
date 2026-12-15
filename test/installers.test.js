@@ -266,7 +266,7 @@ test("installers refuse to write through a planted symlink, and the link target 
     fs.symlinkSync(victim, target(home));
     const r = run(script, home);
     assert.strictEqual(r.status, 1, `${path.basename(path.dirname(script))}: refuses (${target(home)})`);
-    assert.match(r.stderr, /not installed by Battery Theme/);
+    assert.match(r.stderr, /not installed by Address Bar Battery/);
     assert.strictEqual(read(victim), "precious", "the file behind the link is untouched");
     assert.ok(fs.lstatSync(target(home)).isSymbolicLink(), "the link itself is left as it was");
   }

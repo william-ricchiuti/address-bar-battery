@@ -1,13 +1,13 @@
 #!/bin/bash
-# Installs the Battery Theme helper for this computer (macOS or Linux).
+# Installs the Address Bar Battery helper for this computer (macOS or Linux).
 #
 # From a download or clone of the project:
 #   bash install.sh              install
 #   bash install.sh --uninstall  remove
 #
 # Without downloading anything first:
-#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/battery-theme/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/battery-theme/main/install.sh | bash -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash -s -- --uninstall
 #
 # The helper is a small script Firefox starts in the background to read the
 # battery. It is installed for the current user only; no sudo needed.
@@ -18,7 +18,7 @@ set -e
 # Which revision the helper files are downloaded from. Release builds pin
 # this to the release tag; between releases it follows main.
 REF="main"
-BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ricchiuti/battery-theme/$REF}"
+BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/$REF}"
 
 # SHA-256 of every helper file this installer was released with. A download
 # that does not match (a newer or half-updated main, a broken proxy, a
@@ -27,12 +27,12 @@ BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ri
 # when they no longer match the files in host/.
 # BEGIN PINNED
 PINNED="
-mac/battery-host.sh db558ae89aaeac85bec88da6b05425b14d666d215b7c42554f99a6e1242328f6
-mac/install.sh d40e776b3803639b4805081471c0f76b99cbe89fa9d7fb76312cafab61df1bc7
-mac/uninstall.sh 9194b92bbd99123440284014c6637b7ae61e49a1cd7d67c76a6eedf6c9b125c3
-linux/battery-host.sh 53d1075f57922d7b4be1bf1f6192a34ea23e55fd8b9ca990b3fc7639602e46cb
-linux/install.sh 71906d60106febfbfabf8f6a08a013f15b27686c582c60bb3897e5ab06d6c064
-linux/uninstall.sh 244e543862e36720ce7e83668d4949e2b6b09e5150d5f192f037996d8f3b185b
+mac/battery-host.sh f3a39d6ed5c0c1e5892ea1f14fbab37cc194d6cdb163dad08fa122cd09a26c9f
+mac/install.sh 4f985ec3776f7e3a01759aa0b822071c4857554884657c08e915def92a3d2b1c
+mac/uninstall.sh ce2ad49e79616002466cff09a581b5e9c82b63d31f2e997afa96cfa6af64acfb
+linux/battery-host.sh 8b515ece24436ca20adfd620f8de6f1eca5a90b8a6748c41323e1b8fb6aa9aa6
+linux/install.sh 0e7729a1c90ff046ac75ed7396c13abbe4a614f293580a6580f14af848b33386
+linux/uninstall.sh aa4c1056b4d608be285f164e2bd83afbf3db5a2fc3e404e73a25425f5693b138
 "
 # END PINNED
 
