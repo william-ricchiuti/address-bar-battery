@@ -333,23 +333,47 @@ test("pause hands the theme back; choosing another theme pauses us, and Resume b
   });
 });
 
-test("pausing restores the user's own theme exactly", { skip }, async () => {
+test("pausing hands the theme back to Firefox; choosing your theme again brings it back exactly", { skip }, async () => {
+  // Firefox limitation (seen on Firefox 153 ESR and 162, macOS and Linux):
+  // when an extension's theme is removed (theme.reset, or the add-on being
+  // disabled), Firefox shows its default look, not the colour theme that
+  // was selected before; that theme stays selected and comes back when it is
+  // chosen again. Getting it back automatically would need the "management"
+  // permission, which this add-on does not ask for.
   await withBrowser({ install: false }, async (b) => {
-    await enableBuiltInTheme(b, "firefox-compact-dark@mozilla.org");
-    await sleep(1000);
-    const theirs = await b.theme();
+    // Alpenglow: the built-in theme that is a real colour theme on every
+    // system (current Firefox draws its Light and Dark themes natively).
+    await enableBuiltInTheme(b, "firefox-alpenglow@mozilla.org");
+    let theirs = null;
+    for (let i = 0; i < 20; i++) {
+      await sleep(500);
+      const now = await b.theme();
+      if (theirs && now.lwtheme && JSON.stringify(now) === JSON.stringify(theirs)) break;
+      theirs = now;
+    }
+    assert.ok(theirs.lwtheme, "the built-in Alpenglow theme is applied");
     const s = b.setState({ percentage: 60 });
     await b.install();
     await b.setSettings({ style: "vivid" });
     await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "ours on top");
-    await b.setSettings({ enabled: false });
-    const back = await b.waitForTheme((t) => t.frame === theirs.frame, "their theme back");
-    for (const k of ["frame", "frameInactive", "text", "toolbar", "toolbarText", "field", "fieldBorder", "icons", "sidebar", "paintedSelectedTab", "paintedNavBar"]) {
-      assert.strictEqual(back[k], theirs[k], `${k} restored exactly`);
-    }
-    assert.ok(!back.gauge, "no gauge left behind");
 
-    // Disabling the add-on (about:addons) hands it back exactly too.
+    await b.setSettings({ enabled: false });
+    const handed = await b.waitForTheme((t) => t.frame !== rgb(expected(s).raw.frame), "ours gone after pausing");
+    assert.ok(!handed.gauge, "no gauge left behind");
+    // The user chooses it again: in Add-ons and Themes it still shows as
+    // enabled, so that means turning it off and on.
+    await b.chrome(`
+      const done = arguments[0];
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      AddonManager.getAddonByID("firefox-alpenglow@mozilla.org").then((a) => a.disable().then(() => a.enable())).then(() => done(true));`, [], { async: true });
+    // Every colour, including the painted ones (they finish a short CSS
+    // transition after the theme switch).
+    const keys = ["frame", "frameInactive", "text", "toolbar", "toolbarText", "field", "fieldBorder", "icons", "paintedSelectedTab", "paintedNavBar"];
+    await b.waitForTheme((t) => keys.every((k) => t[k] === theirs[k]), "their theme back exactly, every colour", 10000);
+    await sleep(1500);
+    assert.strictEqual((await b.theme()).frame, theirs.frame, "and we do not paint over it while paused");
+
+    // Disabling the add-on (about:addons) leaves no trace of ours either.
     await b.setSettings({ enabled: true });
     await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "ours again");
     await b.client.send("WebDriver:Navigate", { url: "about:blank" });
@@ -357,8 +381,8 @@ test("pausing restores the user's own theme exactly", { skip }, async () => {
       const done = arguments[0];
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       AddonManager.getAddonByID("battery-theme@willy.dev").then((a) => a.disable()).then(() => done(true));`, [], { async: true });
-    const off = await b.waitForTheme((t) => t.frame === theirs.frame, "their theme back after disabling");
-    for (const k of ["frame", "toolbar", "field", "paintedSelectedTab", "paintedNavBar"]) assert.strictEqual(off[k], theirs[k], `${k} after disable`);
+    const off = await b.waitForTheme((t) => t.frame !== rgb(expected(s).raw.frame), "ours gone after disabling");
+    assert.ok(!off.gauge, "no gauge after disabling");
   });
 });
 
