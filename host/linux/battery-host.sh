@@ -1,5 +1,7 @@
 #!/bin/bash
 # Battery Theme native messaging host for Linux.
+# (Address Bar Battery. The line above is how the installers recognise this
+# file as their own, in every version: keep it as it is.)
 #
 # Reads the battery from sysfs (/sys/class/power_supply), which needs no
 # extra packages. sysfs cannot notify a shell script of changes, so this

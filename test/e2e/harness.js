@@ -43,7 +43,7 @@ function writeManifest(home, hostPath) {
     path.join(dir, `${HOST_NAME}.json`),
     JSON.stringify({
       name: HOST_NAME,
-      description: "Battery Theme test helper",
+      description: "Address Bar Battery test helper",
       path: hostPath,
       type: "stdio",
       allowed_extensions: [ADDON_ID],

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install script for the Battery Theme native messaging host on macOS.
+# Install script for the Address Bar Battery native messaging host on macOS.
 # Copies the host script to the Firefox native messaging hosts directory and
 # writes the manifest that tells Firefox where it is.
 #
@@ -65,12 +65,12 @@ self_check() {
     return "$code"
 }
 
-echo "Installing Battery Theme native messaging host..."
+echo "Installing Address Bar Battery native messaging host..."
 
 mkdir -p "$DEST_DIR"
 for f in "$HELPER:$HELPER_MARK" "$MANIFEST_DEST:$MANIFEST_MARK"; do
     if ! ours_or_absent "${f%%:*}" "${f#*:}"; then
-        echo "Not installing: ${f%%:*} already exists and was not installed by Battery Theme" >&2
+        echo "Not installing: ${f%%:*} already exists and was not installed by Address Bar Battery" >&2
         echo "(or it is a link). Move it away and run this again." >&2
         exit 1
     fi
@@ -84,7 +84,7 @@ escaped="${escaped//\"/\\\"}"
 put_file - "$MANIFEST_DEST" 644 <<JSON
 {
     "name": "$NAME",
-    "description": "Native messaging host for Battery Theme extension",
+    "description": "Native messaging host for Address Bar Battery extension",
     "path": "$escaped/battery-host.sh",
     "type": "stdio",
     "allowed_extensions": ["battery-theme@willy.dev"]
@@ -107,4 +107,4 @@ case "$check" in
         ;;
 esac
 echo ""
-echo "Done. Open the Battery Theme popup in Firefox and choose Try again."
+echo "Done. Open the Address Bar Battery popup in Firefox and choose Try again."

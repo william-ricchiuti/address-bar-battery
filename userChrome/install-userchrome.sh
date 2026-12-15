@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs (or removes) the optional Battery Theme tab outlines in a Firefox
+# Installs (or removes) the optional Address Bar Battery tab outlines in a Firefox
 # profile on macOS or Linux.
 #
 #   install-userchrome.sh                    install into the profile Firefox uses
@@ -166,7 +166,7 @@ if [ "$action" = uninstall ]; then
         backup_user_chrome
         grep -vF 'battery-theme.css' "$USER_CHROME" > "$USER_CHROME.tmp" || true
         mv "$USER_CHROME.tmp" "$USER_CHROME"
-        echo "Removed the Battery Theme @import from userChrome.css"
+        echo "Removed the Address Bar Battery @import from userChrome.css"
     fi
     if [ -f "$OURS" ]; then
         rm -f "$OURS"

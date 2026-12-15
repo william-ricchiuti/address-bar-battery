@@ -1,6 +1,6 @@
 {
     "name": "com.williamricchiuti.batterytheme",
-    "description": "Native messaging host for Battery Theme extension",
+    "description": "Native messaging host for Address Bar Battery extension",
     "path": "battery-host.bat",
     "type": "stdio",
     "allowed_extensions": ["battery-theme@willy.dev"]

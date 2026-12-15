@@ -63,7 +63,7 @@ test("code: no network access, no remote or generated code, nothing minified", (
   // The only web addresses in shipped code are the project's own pages, shown to the user as links or text.
   for (const f of files.filter((f) => /\.(js|html)$/.test(f))) {
     for (const m of fs.readFileSync(path.join(EXT, f), "utf8").matchAll(/https?:\/\/[^\s"'`<>)]+/g)) {
-      assert.match(m[0], /^https:\/\/(github\.com|raw\.githubusercontent\.com)\/william-ricchiuti\/battery-theme|^http:\/\/www\.w3\.org\/2000\/svg/, `${f}: ${m[0]}`);
+      assert.match(m[0], /^https:\/\/(github\.com|raw\.githubusercontent\.com)\/william-ricchiuti\/address-bar-battery|^http:\/\/www\.w3\.org\/2000\/svg/, `${f}: ${m[0]}`);
     }
   }
 });

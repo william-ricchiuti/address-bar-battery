@@ -1,4 +1,6 @@
 # Battery Theme native messaging host for Windows.
+# (Address Bar Battery. The line above names the helper as in every
+# earlier version: keep it as it is.)
 # Runs on the stock Windows PowerShell 5.1 (no PowerShell 7 syntax). Keep this
 # file pure ASCII: 5.1 reads a script without a BOM in the ANSI code page.
 #

@@ -1,5 +1,7 @@
 #!/bin/bash
 # Battery Theme native messaging host for macOS (works with the stock bash 3.2).
+# (Address Bar Battery. The line above is how the installers recognise this
+# file as their own, in every version: keep it as it is.)
 #
 # Event-driven: `pmset -g pslog` prints a line whenever the power source
 # changes (plug/unplug, percentage tick, sleep/wake). Each such line triggers

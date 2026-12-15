@@ -19,7 +19,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/william-ricchiuti/battery-theme.git"
+    "url": "https://github.com/william-ricchiuti/address-bar-battery.git"
   },
   "private": true,
   "engines": {

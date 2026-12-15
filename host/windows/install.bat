@@ -1,5 +1,5 @@
 @echo off
-REM Installs the Battery Theme native messaging host for the current user.
+REM Installs the Address Bar Battery native messaging host for the current user.
 REM No admin rights needed. Safe to run again to update.
 REM
 REM   %LOCALAPPDATA%\battery-theme\battery-host.ps1    the helper
@@ -36,7 +36,7 @@ if not exist "%SRC%battery-host.ps1" goto :missing_source
 if not exist "%SRC%battery-host.bat" goto :missing_source
 if not exist "%SRC%%HOST_NAME%.json" goto :missing_source
 
-echo Installing the Battery Theme helper...
+echo Installing the Address Bar Battery helper...
 
 if not exist "%DEST%\" mkdir "%DEST%"
 if not exist "%DEST%\" goto :copy_failed
@@ -63,7 +63,7 @@ echo Current reading from the helper:
 "%PS_EXE%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%DEST%\battery-host.ps1" -Json
 if errorlevel 1 goto :check_failed
 echo.
-echo Done. Restart Firefox, or press "Try again" in the Battery Theme popup.
+echo Done. Restart Firefox, or press "Try again" in the Address Bar Battery popup.
 goto :finish
 
 :no_localappdata
