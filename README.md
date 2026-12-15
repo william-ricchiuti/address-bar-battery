@@ -51,7 +51,7 @@ Click the battery button in the toolbar to see the percentage, time remaining an
 | Show percentage on the toolbar button | Adds the number as a badge on the button. |
 | Tint Firefox with the battery colour | Turn off to pause the tint. The button and popup keep showing the battery. |
 
-While the tint is on, Address Bar Battery takes over the browser theme. If you then choose another theme, it pauses itself and leaves your theme alone; the popup says so and has a Resume button. Pausing or disabling the add-on gives your own theme back exactly.
+While the tint is on, Address Bar Battery takes over the browser theme. If you then choose another theme, it pauses itself and leaves your theme alone; the popup says so and has a Resume button. Pausing or disabling the add-on hands the theme back to Firefox. If you use a colour theme (from Add-ons and Themes), Firefox then shows its default look until you choose your theme again (turn it off and on there); that brings it back exactly. This is how Firefox handles an extension's theme being removed; fixing it automatically would need an extra permission.
 
 If the button shows **?**, the helper isn't connected or isn't answering: the add-on opens a setup page the first time, and the popup has the install command and a **Try again** button. If it shows **-**, the computer has no battery and the theme stays out of the way (a desktop on a UPS counts as no battery on macOS and Linux).
 
