@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-  <rect x="8" y="27" width="70" height="42" rx="11" fill="none" stroke="#8f8f98" stroke-width="6"/>
-  <rect x="81" y="39" width="8" height="18" rx="4" fill="#8f8f98"/>
-  <rect x="17" y="36" width="40" height="24" rx="5" fill="#4fc777"/>
+  <rect width="96" height="96" rx="21" fill="#16161b"/>
+  <rect x="13" y="16" width="70" height="64" rx="11" fill="#1c1c22" stroke="#f2f2f5" stroke-width="4"/>
+  <circle cx="26" cy="29" r="4" fill="#ff5f57"/>
+  <circle cx="39" cy="29" r="4" fill="#febc2e"/>
+  <circle cx="52" cy="29" r="4" fill="#28c840"/>
+  <defs><clipPath id="bar"><rect x="21" y="42" width="54" height="17" rx="8.5"/></clipPath></defs>
+  <rect x="21" y="42" width="54" height="17" rx="8.5" fill="#2a2a32"/>
+  <rect x="21" y="42" width="38" height="17" fill="#ffb02e" clip-path="url(#bar)"/>
+  <rect x="21" y="67" width="34" height="5" rx="2.5" fill="#3a3a44"/>
 </svg>

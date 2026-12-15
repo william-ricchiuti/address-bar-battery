@@ -28,9 +28,12 @@ let settings = Colors.normalizeSettings(null);
 // ---------------------------------------------------------------------------
 const PLACEHOLDER_GREY = "#8f8f98"; // readable on both light and dark default toolbars
 function svgIcon(inner, outline = PLACEHOLDER_GREY) {
+  // Mini browser window: the address-bar pill inside fills to the charge.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-  <rect x="1" y="4.5" width="11" height="7" rx="1.8" fill="none" stroke="${outline}" stroke-width="1.1"/>
-  <rect x="12.3" y="6.6" width="1.5" height="2.8" rx="0.75" fill="${outline}"/>
+  <rect x="1" y="2" width="14" height="12" rx="2.5" fill="none" stroke="${outline}" stroke-width="1.1"/>
+  <circle cx="3.6" cy="4.6" r="0.9" fill="#ff5f57"/>
+  <circle cx="6.2" cy="4.6" r="0.9" fill="#febc2e"/>
+  <circle cx="8.8" cy="4.6" r="0.9" fill="#28c840"/>
   ${inner}
 </svg>`;
   return "data:image/svg+xml;base64," + btoa(svg);
@@ -39,22 +42,24 @@ function svgIcon(inner, outline = PLACEHOLDER_GREY) {
 function batteryIcon(state) {
   const built = Colors.buildTheme(shown(state), settings);
   const fillColor = Colors.css(built.accent);
-  const w = Math.max(1.6, (state.percentage / 100) * 9.6);
-  // The bolt pokes outside the battery body, so it must read on the toolbar.
+  const w = Math.max(1.4, (state.percentage / 100) * 11.2);
   const boltColor = built.dark ? "#ffffff" : "#15141a";
   const bolt = state.charging
-    ? `<path d="M 9.6 1.6 L 5.2 8.8 L 8 8.8 L 6.4 14.4 L 11 7 L 8.2 7 Z" fill="${boltColor}" stroke="${fillColor}" stroke-width="0.4"/>`
+    ? `<path d="M 12.6 5.4 L 9.8 10.6 L 11.4 10.6 L 10.4 13.8 L 13.6 8.8 L 12 8.8 Z" fill="${boltColor}" stroke="${fillColor}" stroke-width="0.35"/>`
     : "";
-  // While we tint the toolbar, the outline takes the theme's icon colour so
-  // it stays visible on it; paused, the toolbar is the user's own.
   const outline = settings.enabled ? Colors.css(built.raw.icons) : PLACEHOLDER_GREY;
-  return svgIcon(`<rect x="2.2" y="5.7" width="${w}" height="4.6" rx="0.9" fill="${fillColor}"/>${bolt}`, outline);
+  return svgIcon(
+    `<rect x="2.4" y="7" width="11.2" height="3.4" rx="1.7" fill="#2a2a32"/>` +
+    `<rect x="2.4" y="7" width="${w}" height="3.4" rx="1.7" fill="${fillColor}"/>${bolt}`,
+    outline
+  );
 }
 
-// Empty battery outline with a mark in it: "?" = no data, "-" = no battery.
+// Empty address bar with a mark in it: "?" = no data, "-" = no battery.
 function placeholderIcon(mark) {
   return svgIcon(
-    `<text x="6.5" y="10.6" font-family="sans-serif" font-size="6.5" font-weight="700" text-anchor="middle" fill="${PLACEHOLDER_GREY}">${mark}</text>`
+    `<rect x="2.4" y="7" width="11.2" height="3.4" rx="1.7" fill="none" stroke="${PLACEHOLDER_GREY}" stroke-width="0.7"/>` +
+    `<text x="8" y="10" font-family="sans-serif" font-size="4.2" font-weight="700" text-anchor="middle" fill="${PLACEHOLDER_GREY}">${mark}</text>`
   );
 }
 
