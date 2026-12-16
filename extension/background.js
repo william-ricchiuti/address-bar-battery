@@ -592,20 +592,26 @@ browser.runtime.onStartup.addListener(() => {
   browserStartedAt = Date.now();
 });
 browser.runtime.onInstalled.addListener((details) => {
-  if (details.reason !== "install") return;
+  // Recorded when install/update handling is finished (the end-to-end
+  // harness waits for it before it changes settings).
+  const handled = () => browser.storage.session.set({ installHandledAt: Date.now() }).catch(() => {});
+  if (details.reason !== "install") {
+    handled();
+    return;
+  }
   justInstalled = true;
   ready.then(async () => {
     // Fresh installs start in the Address bar style with the badge on.
     // Existing users, including updates with no stored settings, keep the
     // Gauge ("vivid") behaviour until they opt in.
-    const local = await browser.storage.local.get("settings");
-    if (!local.settings) {
+    if (!(await browser.storage.local.get("settings")).settings) {
       settings = Colors.normalizeSettings({ ...Colors.DEFAULT_SETTINGS, style: "tank", notify: "off", badge: true });
       await browser.storage.local.set({ settings });
       painted.viewKey = null;
       if (lastView) render(lastView);
     }
     maybeOpenSetup();
+    handled();
   });
 });
 
