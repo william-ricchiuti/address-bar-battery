@@ -4,7 +4,9 @@
 (function (root) {
   "use strict";
   const REPO = "https://github.com/william-ricchiuti/address-bar-battery";
-  const RAW = "https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main";
+  // The release tag, not main: the helper an install gets is the one released
+  // with this version (test/release-pin.test.js).
+  const RAW = "https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0";
   const HOST = "com.williamricchiuti.batterytheme";
   root.BatteryHelp = {
     repoUrl: REPO,

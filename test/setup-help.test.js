@@ -18,7 +18,7 @@ test("every platform has a command, an uninstall command and a file list", () =>
   }
   assert.strictEqual(Help.forPlatform("openbsd"), Help.install.linux, "other systems get the shell installer");
   for (const os of ["mac", "linux"]) {
-    assert.match(Help.install[os].command, /\/address-bar-battery\/main\/install\.sh \| bash$/);
+    assert.match(Help.install[os].command, /\/address-bar-battery\/v\d+\.\d+\.\d+\/install\.sh \| bash$/);
     assert.match(Help.install[os].uninstall, /install\.sh \| bash -s -- --uninstall$/);
   }
 });
