@@ -184,9 +184,20 @@ async function launch(opts = {}) {
     // dir: another build of the extension (same ID), e.g. an older release
     // for update-path checks. Installing over an installed copy is an update.
     async install(dir = EXTENSION_DIR) {
+      const t0 = Date.now();
       const res = await client.send("Addon:Install", { path: dir, temporary: true });
       b.uuid = await b.chrome(
         `return WebExtensionPolicy.getByID(arguments[0]).mozExtensionHostname;`, [ADDON_ID]);
+      // Let the extension finish its own install handling (the fresh-install
+      // seed) before a test changes settings: on a slow machine the seed
+      // could otherwise land on top of the test's change. Builds older than
+      // 2.0 never record it; then this just waits its 5 s out.
+      for (let i = 0; i < 50; i++) {
+        const at = await b.inExtensionPage(
+          `const done = arguments[0]; browser.storage.session.get("installHandledAt").then((r) => done(r.installHandledAt || 0), () => done(0));`);
+        if (at >= t0) break;
+        await sleep(100);
+      }
       return res;
     },
     uninstall: () => client.send("Addon:Uninstall", { id: ADDON_ID }),
