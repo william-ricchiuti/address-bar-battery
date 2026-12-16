@@ -33,7 +33,7 @@ On Windows, download the project and run `host\windows\install.bat` (and `host\w
 
 ### 2. The extension
 
-Install from [addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/battery-gauge/), or load a development copy by hand: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `extension/manifest.json`. A temporary add-on is removed whenever Firefox restarts.
+Install from [addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/address-bar-battery/), or load a development copy by hand: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `extension/manifest.json`. A temporary add-on is removed whenever Firefox restarts.
 
 ## Using it
 
