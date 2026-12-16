@@ -137,6 +137,12 @@ const darkQuery = globalThis.matchMedia ? matchMedia("(prefers-color-scheme: dar
 let helperDark = null;        // last `dark` from the helper (null = it cannot tell)
 let followingSystem = false;  // our theme with color_scheme "system" is applied
 let paintedFrame = null;      // frame colour of our last paint, to recognise our own theme
+// Frame colours we asked Firefox for recently, recorded *before* the update
+// resolves: Firefox's theme.onUpdated for our own paint can arrive first (or
+// after the own-update counter has expired, on a slow machine), and must
+// still be recognised as ours. Pulses paint several frames in a row.
+let requestedFrames = [];
+const isOurFrame = (frame) => !!frame && (frame === paintedFrame || requestedFrames.includes(frame));
 // Asked afresh every time: on Firefox 140 a kept MediaQueryList goes stale in
 // this (never displayed) page, while a new query gives the current answer.
 const systemIsDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
@@ -173,6 +179,7 @@ async function paintTheme(view, opts) {
   try {
     if (view.kind === "battery") {
       const { theme } = Colors.buildTheme(shown(view.state), paintSettings(), { ...opts, rtl: RTL });
+      requestedFrames = [theme.colors.frame, ...requestedFrames.filter((f) => f !== theme.colors.frame)].slice(0, 4);
       await browser.theme.update(theme);
       if (seq !== paintSeq) return; // a newer paint has started; it sets these
       followingSystem = settings.appearance === "auto";
@@ -222,16 +229,23 @@ browser.theme.onUpdated.addListener(() => {
     if (!lastView || lastView.kind !== "battery" || !settings.enabled) return;
     // The event counter can be wrong (events coalesce or come late), so ask
     // what is on screen: our own theme needs nothing.
-    let current = null;
-    try { current = await browser.theme.getCurrent(); } catch (err) {}
-    if (current && current.colors && paintedFrame && current.colors.frame === paintedFrame) return;
+    const foreign = async () => {
+      let current = null;
+      try { current = await browser.theme.getCurrent(); } catch (err) {}
+      return !(current && current.colors && isOurFrame(current.colors.frame));
+    };
+    if (!(await foreign())) return;
     if (browserStartedAt && Date.now() - browserStartedAt < STARTUP_GRACE_MS) {
       setTimeout(() => {
         if (lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
       }, 250);
       return;
     }
-    pauseForOtherTheme();
+    // Look again shortly: only a theme that stays foreign is someone's choice
+    // (a late event for our own paint settles back to ours).
+    await new Promise((r) => setTimeout(r, 600));
+    if (!lastView || lastView.kind !== "battery" || !settings.enabled) return;
+    if (await foreign()) pauseForOtherTheme();
   });
 });
 
@@ -612,7 +626,7 @@ if (darkQuery) {
     try {
       current = await browser.theme.getCurrent();
     } catch (err) {}
-    const ours = !!(current && current.colors && current.colors.frame === paintedFrame &&
+    const ours = !!(current && current.colors && isOurFrame(current.colors.frame) &&
       current.properties && current.properties.color_scheme === "system");
     if (!ours) {
       followingSystem = false;
