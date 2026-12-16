@@ -13,6 +13,22 @@
   <h1 id="title">One more step</h1>
   <p id="why" class="lead"></p>
 
+  <!-- What it looks like, before anything is installed -->
+  <section id="demo" aria-label="What Address Bar Battery looks like">
+    <h2>What you'll see</h2>
+    <p class="muted">The address field takes your battery's colour, and the toolbar button shows the exact percentage. The rest of Firefox stays neutral.</p>
+    <div id="demoBars"></div>
+  </section>
+
+  <!-- Plain consent: what it changes -->
+  <section id="consent">
+    <h2>What it changes</h2>
+    <p>Once the helper runs, Address Bar Battery replaces your Firefox theme with these battery colours. It never paints a made-up level: with no reading, your own theme stays.</p>
+    <p>If you choose another theme later, it pauses itself and leaves that theme alone. You can pause or resume any time from the toolbar button.</p>
+    <button id="keepTheme" type="button">Keep my current theme for now</button>
+    <span id="keepResult" role="status"></span>
+  </section>
+
   <!-- Waiting for the helper -->
   <section id="todo">
     <ol>
@@ -29,8 +45,18 @@
         <span id="result" role="status"></span>
       </li>
     </ol>
-    <p class="note">The helper only reads your battery level, charger state, and the light/dark and low-power settings. It makes no network connections and is installed for your user only. You can read it first: <a id="source" target="_blank" rel="noopener noreferrer">source on GitHub</a>.</p>
+    <p class="note">The helper only reads your battery level, charger state, and the light/dark and low-power settings. It makes no network connections and is installed for your user only. <span id="download"></span> You can read it first: <a id="source" target="_blank" rel="noopener noreferrer">source on GitHub</a>.</p>
   </section>
+
+  <!-- Files, update, uninstall: shown before and after connecting -->
+  <details id="details">
+    <summary>Exactly what gets installed, and how to update or remove it</summary>
+    <ul id="files"></ul>
+    <p><strong>Update:</strong> run the same install command again. It only replaces its own files, and a running helper keeps going until Firefox restarts it.</p>
+    <p><strong>Remove:</strong></p>
+    <div class="command"><code id="uninstall"></code></div>
+    <p class="muted">Removing the add-on alone leaves these files; they do nothing without it.</p>
+  </details>
 
   <!-- Connected -->
   <section id="done" hidden>
@@ -39,6 +65,7 @@
     <p>Click the battery button in the toolbar any time to see the level and change the colours. You can close this tab.</p>
   </section>
 </main>
+<script src="theme-colors.js"></script>
 <script src="setup-help.js"></script>
 <script src="setup.js"></script>
 </body>
