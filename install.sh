@@ -6,8 +6,8 @@
 #   bash install.sh --uninstall  remove
 #
 # Without downloading anything first:
-#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash -s -- --uninstall
 #
 # The helper is a small script Firefox starts in the background to read the
 # battery. It is installed for the current user only; no sudo needed.
@@ -15,9 +15,11 @@
 
 set -e
 
-# Which revision the helper files are downloaded from. Release builds pin
-# this to the release tag; between releases it follows main.
-REF="main"
+# Which revision the helper files are downloaded from: the release tag, the
+# same one the extension's setup page and the README point at, so an install
+# always gets the helper that was released with this version
+# (test/release-pin.test.js keeps them in step with the manifest version).
+REF="v2.0.0"
 BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/$REF}"
 
 # SHA-256 of every helper file this installer was released with. A download

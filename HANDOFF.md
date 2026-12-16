@@ -223,7 +223,7 @@ Done in the repository (Packages 0 to 8, merged in order):
 - Repository links point at `github.com/william-ricchiuti/address-bar-battery`; GitHub still answers the old raw install URL that 1.9.0 shows.
 
 Will's steps (each needs his own action; none is done by an agent):
-1. Tag the merged `main` as `v2.0.0` and make a GitHub release with the zip. Then, in a follow-up commit, set `REF="v2.0.0"` in `install.sh` and point `setup-help.js` and the README install commands at the tag, so new installs fetch the released helper rather than `main` (until then the checksums stop a mismatched download, but `main` can move ahead of the store version).
+1. Install links are pinned to `v2.0.0` (`REF` in `install.sh`, `setup-help.js`, README, listing; `test/release-pin.test.js` keeps them equal to the manifest version). Tag the commit that contains this pin as `v2.0.0` (a GitHub release with the zip), then build the zip from that tag. Until the tag exists the pinned links answer 404, but no released copy uses them yet: 1.9.0 shows the old `main` link, which still works. Next release: bump the version, re-pin (the test fails until you do), tag, build.
 2. In the AMO developer hub for the existing listing: upload `address_bar_battery-2.0.0.zip` as a new version, paste the version notes, update name, summary, description, tags and screenshots from `docs/amo-listing.md`. Check whether the slug can change and whether the old one redirects; never create a second listing.
 3. Optional before submitting: run the manual Windows CI job once (Actions > CI > Run workflow, tick "windows") and a real-MacBook check of the userChrome full-screen companion (still marked experimental).
 

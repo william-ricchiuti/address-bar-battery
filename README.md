@@ -24,7 +24,7 @@ Needs Firefox 140 or later. Right-to-left Firefox (Arabic, Hebrew, Persian…) g
 ### 1. The helper (macOS and Linux)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash
 ```
 
 That downloads two small scripts for your system and installs them for your user only; no `sudo`. If you'd rather read the code first, download or clone this repository and run `bash install.sh` inside it.
@@ -76,7 +76,7 @@ Then set `toolkit.legacyUserProfileCustomizations.stylesheets` to `true` in `abo
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash -s -- --uninstall
 ```
 
 (or `bash install.sh --uninstall` from a copy of the project)
