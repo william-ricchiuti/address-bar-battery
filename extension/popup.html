@@ -19,6 +19,7 @@
     <div class="meter" role="img" aria-label="Battery level"><div id="fill" class="fill"></div></div>
     <div id="lowPower" class="chip" hidden>Low Power Mode</div>
     <div id="paused" class="chip" hidden>Tint paused</div>
+    <p id="pausedForTheme" class="hint" hidden>Paused because you chose another theme. <button id="resume" type="button">Resume</button></p>
   </section>
 
   <!-- No reading: helper missing, no battery, or still connecting -->
@@ -35,7 +36,7 @@
       <input type="checkbox" name="enabled">
       <span>Tint Firefox with the battery colour</span>
     </label>
-    <p class="hint">Address Bar Battery replaces your Firefox theme while this is on. Turn it off to use another theme.</p>
+    <p class="hint">Address Bar Battery replaces your Firefox theme while this is on. Turn it off to use another theme; if Firefox then shows its default look, choose your theme again in Add-ons and Themes.</p>
 
     <fieldset>
       <legend>Colours</legend>

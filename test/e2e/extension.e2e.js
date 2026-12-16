@@ -267,7 +267,13 @@ test("notifications on but permission not granted: nothing is shown or recorded 
   });
 });
 
-test("pause hands the theme back; another theme is painted over while active", { skip }, async () => {
+const enableBuiltInTheme = (b, id) => b.chrome(`
+  const [id, done] = arguments;
+  const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+  AddonManager.getAddonByID(id).then((a) => a.enable()).then(() => done(true));`, [id], { async: true });
+const storedLocal = (b) => b.inExtensionPage(`const done = arguments[0]; browser.storage.local.get(["settings", "pausedBy"]).then(done);`);
+
+test("pause hands the theme back; choosing another theme pauses us, and Resume brings ours back", { skip }, async () => {
   await withBrowser({}, async (b) => {
     const s = b.setState({ percentage: 70 });
     const want = rgb(expected(s).raw.frame);
@@ -277,13 +283,73 @@ test("pause hands the theme back; another theme is painted over while active", {
     await b.setSettings({ enabled: true });
     await b.waitForTheme((t) => t.frame === want, "theme back after resume");
 
-    // Someone switches to a built-in theme: we repaint over it.
+    // The user switches to a built-in theme: we step aside, we do not fight.
+    await enableBuiltInTheme(b, "firefox-compact-light@mozilla.org");
+    await sleep(2500);
+    const local = await storedLocal(b);
+    assert.strictEqual(local.settings.enabled, false, "paused itself");
+    assert.strictEqual(local.pausedBy, "theme", "and says why");
+    const t = await b.theme();
+    assert.notStrictEqual(t.frame, want, "the user's theme is on screen, not ours");
+    assert.ok(!t.gauge);
+    await b.openPopup();
+    assert.strictEqual(await b.inPage(`return document.getElementById("pausedForTheme").hidden;`), false, "the popup explains the pause");
+    await b.inPage(`document.getElementById("resume").click();`);
+    await b.waitForTheme((t) => t.frame === want, "Resume brings our theme back");
+    assert.strictEqual((await storedLocal(b)).pausedBy, undefined, "the reason is cleared on resume");
+  });
+});
+
+test("pausing hands the theme back to Firefox; choosing your theme again brings it back exactly", { skip }, async () => {
+  // Firefox limitation (seen on Firefox 153 ESR and 162, macOS and Linux):
+  // when an extension's theme is removed (theme.reset, or the add-on being
+  // disabled), Firefox shows its default look, not the colour theme that
+  // was selected before; that theme stays selected and comes back when it is
+  // chosen again. Getting it back automatically would need the "management"
+  // permission, which this add-on does not ask for.
+  await withBrowser({ install: false }, async (b) => {
+    // Alpenglow: the built-in theme that is a real colour theme on every
+    // system (current Firefox draws its Light and Dark themes natively).
+    await enableBuiltInTheme(b, "firefox-alpenglow@mozilla.org");
+    let theirs = null;
+    for (let i = 0; i < 20; i++) {
+      await sleep(500);
+      const now = await b.theme();
+      if (theirs && now.lwtheme && JSON.stringify(now) === JSON.stringify(theirs)) break;
+      theirs = now;
+    }
+    assert.ok(theirs.lwtheme, "the built-in Alpenglow theme is applied");
+    const s = b.setState({ percentage: 60 });
+    await b.install();
+    await b.setSettings({ style: "vivid" });
+    await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "ours on top");
+
+    await b.setSettings({ enabled: false });
+    const handed = await b.waitForTheme((t) => t.frame !== rgb(expected(s).raw.frame), "ours gone after pausing");
+    assert.ok(!handed.gauge, "no gauge left behind");
+    // The user chooses it again: in Add-ons and Themes it still shows as
+    // enabled, so that means turning it off and on.
     await b.chrome(`
-      const done = arguments[arguments.length - 1];
+      const done = arguments[0];
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-      AddonManager.getAddonByID("firefox-compact-light@mozilla.org").then((a) => a.enable()).then(() => done(true));`,
-      [], { async: true });
-    await b.waitForTheme((t) => t.frame === want, "reclaimed after another theme was enabled");
+      AddonManager.getAddonByID("firefox-alpenglow@mozilla.org").then((a) => a.disable().then(() => a.enable())).then(() => done(true));`, [], { async: true });
+    // Every colour, including the painted ones (they finish a short CSS
+    // transition after the theme switch).
+    const keys = ["frame", "frameInactive", "text", "toolbar", "toolbarText", "field", "fieldBorder", "icons", "paintedSelectedTab", "paintedNavBar"];
+    await b.waitForTheme((t) => keys.every((k) => t[k] === theirs[k]), "their theme back exactly, every colour", 10000);
+    await sleep(1500);
+    assert.strictEqual((await b.theme()).frame, theirs.frame, "and we do not paint over it while paused");
+
+    // Disabling the add-on (about:addons) leaves no trace of ours either.
+    await b.setSettings({ enabled: true });
+    await b.waitForTheme((t) => t.frame === rgb(expected(s).raw.frame), "ours again");
+    await b.client.send("WebDriver:Navigate", { url: "about:blank" });
+    await b.chrome(`
+      const done = arguments[0];
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      AddonManager.getAddonByID("battery-theme@willy.dev").then((a) => a.disable()).then(() => done(true));`, [], { async: true });
+    const off = await b.waitForTheme((t) => t.frame !== rgb(expected(s).raw.frame), "ours gone after disabling");
+    assert.ok(!off.gauge, "no gauge after disabling");
   });
 });
 
@@ -441,7 +507,7 @@ test("right-to-left Firefox mirrors the gauge", { skip }, async (t) => {
   });
 });
 
-test("another add-on that keeps changing the theme is not fought forever", { skip }, async () => {
+test("another add-on that keeps changing the theme is not fought at all: we pause", { skip }, async () => {
   await withBrowser({}, async (b) => {
     const s = b.setState({ percentage: 70 });
     const want = rgb(expected(s).raw.frame);
@@ -466,7 +532,9 @@ test("another add-on that keeps changing the theme is not fought forever", { ski
         else setTimeout(() => { clearInterval(sample); done(count); }, 1500);
       };
       tick();`, [want], { async: true });
-    assert.ok(takeovers <= 4, `we repaint over the other theme a few times, then stop: ${takeovers}`);
+    assert.strictEqual(takeovers, 0, "we never paint over the other theme");
+    const local = await storedLocal(b);
+    assert.deepStrictEqual([local.settings.enabled, local.pausedBy], [false, "theme"], "we paused ourselves instead");
   });
 });
 
