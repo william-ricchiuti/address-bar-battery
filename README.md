@@ -37,7 +37,7 @@ On Windows (never run on a real machine, see above), download this repository an
 
 ## Using it
 
-Click the battery button for the percentage, the time left and the settings. Besides the address bar style there is **Gauge**, which fills the whole tab strip up to your level, and **Alert only**, which does nothing until the battery is low. There is a colour-blind safe palette, and optional notifications for full screen. [All settings](docs/SETTINGS.md).
+Click the battery button for the percentage, the time left and the settings. Besides the address bar style there is **Gauge**, which fills the whole tab strip up to your level, and **Alert only**, which stays neutral, apart from a thin level line, until the battery is low. There is a colour-blind safe palette, and optional notifications for full screen. [All settings](docs/SETTINGS.md).
 
 It takes the place of your Firefox theme while it runs. Choose another theme and it pauses itself.
 

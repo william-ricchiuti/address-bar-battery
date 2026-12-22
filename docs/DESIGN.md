@@ -72,7 +72,7 @@ All in `extension/theme-colors.js`; `preview.html` shows every state.
 
 - **Three styles** (`settings.style`): `tank` (Address bar; seeded for fresh installs with the badge on) keeps chrome neutral and tints the address field; `vivid` (Gauge; default for existing users) shows colour at every level with the tab-strip fill; `alert` (Alert only) stays neutral until low. Retired values map to the nearest kept style in `normalizeSettings`: `subtle` (1.9.0 Quiet until low) -> `alert`, `ambient` (prototype only) -> `tank`.
 - **The address field** (Address bar style) blends more of the colour in as urgency rises, so it stands out most when the battery is low. Its own test measures the difference between field and toolbar at every level.
-- **Repaints**: `themeKey` holds everything the paint depends on, the level included, so a change of level always repaints. The popup has its own neutral surfaces (`panel`), because the theme's low-battery colours are too strong to read settings on.
+- **Repaints**: `themeKey` holds everything the paint depends on, the level included, in steps of 2%, so every 2% step repaints. The popup has its own neutral surfaces (`panel`), because the theme's low-battery colours are too strong to read settings on.
 - **Urgency** rises 0 to 1 between 50% and 10% and drives both hue and how much surface is tinted.
 - **Charging is blue from 30%.** Below that, and whenever plugged in but not charging (a charge limit, a weak charger), the colour is the actual level's: 5% on a charger is still red and urgent. Fully charged uses the full colour. Little time left (60 / 30 minutes) and Low Power Mode raise urgency on battery. Same in every style (`test/semantics.test.js`); charging at 99%+ reads "Finishing charge".
 - **OKLCH/OKLab** stops and blending. **WCAG-measured** text (4.5:1) and icons (3:1).
@@ -90,7 +90,7 @@ All in `extension/theme-colors.js`; `preview.html` shows every state.
 | Low power | yes | `powerprofilesctl` | Battery Saver |
 | Run for real | yes, on a MacBook | under real Linux Firefox in Docker, fake battery | **never** |
 
-- **Linux**: several batteries are weighted by capacity; an empty bay (`present=0`) is skipped. Time left comes from the draw averaged over about three minutes, and is left out for the first 30 seconds, because one reading jumps about. Peripheral batteries are skipped by `scope=Device`, or by driver name when `scope` is missing (`hid-*`, `hidpp_battery_*`, `wacom_*`, game controllers). A `type=UPS` supply is not a battery. The poll waits with a shell builtin, not a `sleep` process.
+- **Linux**: several batteries are weighted by capacity; an empty bay (`present=0`) is skipped. Time left comes from a running average of the draw, and is left out for the first 30 seconds, because one reading jumps about. Peripheral batteries are skipped by `scope=Device`, or by driver name when `scope` is missing (`hid-*`, `hidpp_battery_*`, `wacom_*`, game controllers). A `type=UPS` supply is not a battery. The poll waits with a shell builtin, not a `sleep` process.
 - **Flatpak Firefox** starts the helper inside its sandbox from `~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts/`; `install.sh` puts a second copy there when it finds one. No sandbox permission is changed. Run for real with Flathub Firefox 160 in Docker.
 - **Installers (macOS/Linux)** write each file to a temporary file in the same folder and rename it into place (no write through a symlink, and a running helper keeps its own copy). They replace only files this project installed (a plain file with the helper's marker or the manifest's name), refuse links and look-alikes, and run the installed helper once as a check. Uninstallers remove only our own files.
 - **Snap Firefox** cannot start a helper itself; the desktop portal starts it from the regular location. `install.sh` only prints guidance. Not tested: snapd would not run in Docker.
@@ -148,11 +148,11 @@ Never run: any Firefox on Windows, Snap Firefox, a real Linux laptop battery, a 
 
 Measured on a MacBook at 1.9.0, not since: the macOS helper used 0.21 CPU-seconds per 5 minutes when idle, the Linux helper (in Docker) 0.29. Firefox's own idle use was no different with the extension on or off.
 
-A steady battery sends nothing and repaints nothing; a change of level costs exactly one repaint.
+A steady battery repaints nothing; a 2% step costs exactly one repaint.
 
 ## Full-screen notifications
 
-Optional, off by default; the `notifications` permission is requested only from the popup when the user picks a mode. The choice is saved before Firefox asks, because the permission question closes the popup; if the answer is no, it goes back to off. The decision is `notifyStep` in `theme-colors.js` (pure, tested in `test/notifications.test.js`); `background.js` only shows the notification and keeps the record in `storage.session.notified`.
+Optional, off by default; the `notifications` permission is requested only from the popup when the user picks a mode. The choice is saved before Firefox asks, because the permission question closes the popup; if the answer is no, it goes back to off (or, if the popup is gone by then, stays saved without effect and the popup shows Off). The decision is `notifyStep` in `theme-colors.js` (pure, tested in `test/notifications.test.js`); `background.js` only shows the notification and keeps the record in `storage.session.notified`.
 
 - **Critical**: 10% or less, or 30 minutes or less left. Repeats every 15 minutes while it lasts. A click on the notification snoozes repeats for 30 minutes; a notification closing by itself does not.
 - **20% + 10%** adds **low**: 20% or less, or 60 minutes or less, once per discharge.

@@ -17,7 +17,7 @@ Your address bar tints with your battery's charge, and the toolbar button shows 
 Address Bar Battery puts your laptop's charge where you already look: the address bar.
 
 - **The address bar is the battery.** The rest of Firefox stays neutral; the address field tints with your charge, green through amber to red, and the toolbar button shows the exact percentage.
-- **Unmistakable when low, even plugged in.** Below 20% the colour spreads to the active tab and toolbar. A nearly empty battery on a weak charger still looks urgent; blue means charging, from 30% up.
+- **Unmistakable when low, even plugged in.** From about 30% down the colour spreads to the active tab and toolbar. A nearly empty battery on a weak charger still looks urgent; blue means charging, from 30% up.
 - **Gauge or Alert only, if you prefer.** Gauge fills the tab strip to your level. Alert only stays neutral until the battery is low. Existing users keep the style they had.
 - **Full-screen warnings, if you want them.** Optional notifications at 10% (or 30 minutes left), or at 20% and 10%. Firefox asks for the notification permission only when you turn them on.
 - **Polite about your theme.** Choose another theme and Address Bar Battery pauses itself instead of fighting it; one click resumes. (When it pauses or is disabled, Firefox shows its default look; if you use a colour theme, choose it again in Add-ons and Themes.)

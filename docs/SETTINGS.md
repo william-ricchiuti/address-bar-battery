@@ -4,9 +4,9 @@ Click the battery button in the toolbar.
 
 | Setting | What it does |
 | --- | --- |
-| Style: **Address bar** | The default for new installs. The browser stays neutral and only the address field and the outline of the active tab take the battery's colour. The lower the battery, the stronger the field. From about 30% down the colour also spreads to the active tab and the toolbar. |
+| Style: **Address bar** | The default for new installs. The browser stays neutral and only the address field and the outline of the active tab take the battery's colour. The field takes on more of the colour as the battery gets low. From about 30% down the colour also spreads to the active tab and the toolbar. |
 | Style: **Gauge** | The older, louder look. The tab strip fills up to your charge level, and the active tab is solid colour. |
-| Style: **Alert only** | Neutral until the battery gets low, then the full colour. |
+| Style: **Alert only** | Neutral, apart from a thin level line along the top, until the battery gets low. Then the full colour. |
 | Fill the tab strip to the battery level | Gauge and Alert only. The strip fills to your level with a bright edge, and a thin ten-cell line runs along the top of the window. Turn it off for one even colour across the strip. |
 | Colours | **Green to red**, or **Colour-blind safe** (neutral to orange). If blue and green look alike to you (tritanopia), choose Colour-blind safe: in the other palette "charging" and "healthy" are hard to tell apart. |
 | Appearance | Follow the system's light or dark mode, or force one. |
