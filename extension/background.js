@@ -28,17 +28,18 @@ let settings = Colors.normalizeSettings(null);
 // ---------------------------------------------------------------------------
 const PLACEHOLDER_GREY = "#8f8f98"; // readable on both light and dark default toolbars
 function svgIcon(inner, outline = PLACEHOLDER_GREY) {
-  // Mini browser window: the address-bar pill inside fills to the charge.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <rect x="1" y="2" width="14" height="12" rx="2.5" fill="none" stroke="${outline}" stroke-width="1.1"/>
-  <circle cx="3.6" cy="4.6" r="0.9" fill="#ff5f57"/>
-  <circle cx="6.2" cy="4.6" r="0.9" fill="#febc2e"/>
-  <circle cx="8.8" cy="4.6" r="0.9" fill="#28c840"/>
   ${inner}
 </svg>`;
   return "data:image/svg+xml;base64," + btoa(svg);
 }
 
+// Mini browser window: the address-bar pill inside fills to the charge.
+const WINDOW_DOTS =
+  `<circle cx="3.6" cy="4.6" r="0.9" fill="#ff5f57"/>` +
+  `<circle cx="6.2" cy="4.6" r="0.9" fill="#febc2e"/>` +
+  `<circle cx="8.8" cy="4.6" r="0.9" fill="#28c840"/>`;
 function batteryIcon(state) {
   const built = Colors.buildTheme(shown(state), settings);
   const fillColor = Colors.css(built.accent);
@@ -49,17 +50,18 @@ function batteryIcon(state) {
     : "";
   const outline = settings.enabled ? Colors.css(built.raw.icons) : PLACEHOLDER_GREY;
   return svgIcon(
+    WINDOW_DOTS +
     `<rect x="2.4" y="7" width="11.2" height="3.4" rx="1.7" fill="#2a2a32"/>` +
     `<rect x="2.4" y="7" width="${w}" height="3.4" rx="1.7" fill="${fillColor}"/>${bolt}`,
     outline
   );
 }
 
-// Empty address bar with a mark in it: "?" = no data, "-" = no battery.
+// An empty window with a mark: "?" = no data, "-" = no battery, "!" = old
+// helper. The mark fills the window, so it can be read at 16px.
 function placeholderIcon(mark) {
   return svgIcon(
-    `<rect x="2.4" y="7" width="11.2" height="3.4" rx="1.7" fill="none" stroke="${PLACEHOLDER_GREY}" stroke-width="0.7"/>` +
-    `<text x="8" y="10" font-family="sans-serif" font-size="4.2" font-weight="700" text-anchor="middle" fill="${PLACEHOLDER_GREY}">${mark}</text>`
+    `<text x="8" y="11.9" font-family="sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="${PLACEHOLDER_GREY}">${mark}</text>`
   );
 }
 
