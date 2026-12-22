@@ -577,9 +577,11 @@
 
     // The field's tint grows with urgency, not with the level: the toolbar
     // around it warms as the battery drains, so a tint that shrank with the
-    // level would make the field vanish exactly when it matters.
+    // level would make the field vanish exactly when it matters. "Subtle"
+    // weakens it less than the rest, because the field is this style's gauge.
+    const fieldK = k < 1 ? Math.sqrt(k) : k;
     const fieldSurface = tank
-      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * k)), B.text)
+      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * fieldK)), B.text)
       : { bg: B.field, text: B.text };
     const raw = {
       frame,
