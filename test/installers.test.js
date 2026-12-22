@@ -7,6 +7,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { withBlock } = require("../tools/pin-installer.js");
+
 const ROOT = path.join(__dirname, "..");
 const USERCHROME = path.join(ROOT, "userChrome", "install-userchrome.sh");
 const IMPORT = '@import "battery-theme.css"; /* Battery Theme */';
@@ -200,7 +202,8 @@ test("install.sh picks the right helper per system; Linux install and uninstall 
 
 test("install.sh piped from curl downloads the helper files and installs; --uninstall removes them", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bt-home-"));
-  const script = read(path.join(ROOT, "install.sh"));
+  // With this checkout's own checksums: the shipped ones are the release's.
+  const script = withBlock(read(path.join(ROOT, "install.sh")), "tree");
   // Simulate `curl ... | bash`: the script arrives on stdin and has no file of
   // its own, so it must fetch host files from BASE_URL (here: this checkout).
   const piped = (args = []) =>
@@ -344,7 +347,7 @@ test("install.sh piped from curl stops, writing nothing, when a download does no
   fs.cpSync(path.join(ROOT, "host"), path.join(mirror, "host"), { recursive: true });
   fs.appendFileSync(path.join(mirror, "host", "mac", "battery-host.sh"), "\n# changed after the installer was released\n");
   const r = spawnSync("/bin/bash", ["-s"], {
-    input: read(path.join(ROOT, "install.sh")),
+    input: withBlock(read(path.join(ROOT, "install.sh")), "tree"),
     cwd: home,
     env: { PATH: process.env.PATH, HOME: home, BATTERY_THEME_OS: "Darwin", BATTERY_THEME_BASE_URL: `file://${mirror}` },
     encoding: "utf8",

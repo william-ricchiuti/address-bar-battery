@@ -9,6 +9,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { withBlock } = require("../tools/pin-installer.js");
+
 const ROOT = path.join(__dirname, "..");
 const LINUX = path.join(ROOT, "host", "linux");
 const HOST_SCRIPT = path.join(LINUX, "battery-host.sh");
@@ -240,7 +242,7 @@ test("piped from curl (only the three helper files beside it): Flatpak copy is s
   fs.mkdirSync(flatpakData(home), { recursive: true });
   const piped = (args = []) =>
     spawnSync("/bin/bash", ["-s", "--", ...args], {
-      input: read(path.join(ROOT, "install.sh")),
+      input: withBlock(read(path.join(ROOT, "install.sh")), "tree"),
       cwd: home,
       env: {
         PATH: `${fakeBin()}:/usr/bin:/bin`,
