@@ -239,6 +239,9 @@
     return out;
   }
 
+  // The Address bar style draws no tab-strip gauge, whatever the setting says.
+  const gaugeShown = (settings) => settings.gauge && settings.style !== "tank";
+
   // "charging" | "ac" (plugged in, full or held) | "battery"
   function powerKind(state) {
     if (state.charging) return "charging";
@@ -288,7 +291,7 @@
     const palette = PALETTES[settings.palette];
     const kind = powerKind(state);
     if (state.charged) return interpolateStops(palette.battery, 100);
-    if (kind === "charging" && state.percentage >= 30) return palette.charging.slice();
+    if (kind === "charging" && state.percentage >= CHARGING_BLUE_FROM) return palette.charging.slice();
     // Plugged in but not charging, or charging from low, shows the actual
     // level colour: held 80% is calm, 5% on a charger is still red.
     return interpolateStops(palette.battery, state.percentage);
@@ -324,6 +327,7 @@
     return { status, time };
   }
 
+  const CHARGING_BLUE_FROM = 30; // below this, charging still shows the level's colour
   const THEME_STEP = 2; // repaint the theme at most every N percentage points
 
   // -------------------------------------------------------------------------
@@ -379,7 +383,7 @@
   // out at least 3:1 against every strip tint they can sit on, every level,
   // palette and intensity (test/gauge-contrast.test.js).
   function railColour(level, dark, palette, charging) {
-    if (charging && level >= 30) return dark ? "#4da3ff" : "#0052c1";
+    if (charging && level >= CHARGING_BLUE_FROM) return dark ? "#4da3ff" : "#0052c1";
     const band = level > 50 ? 0 : level > 20 ? 1 : level > 10 ? 2 : 3;
     const classic = dark
       ? ["#2fd673", "#ffb02e", "#ff7a29", "#ff4545"]
@@ -453,16 +457,18 @@
     return PULSE_AT.some((t) => before > t && after <= t);
   }
 
-  // Two states with the same key paint the same theme.
+  // Two states with the same key paint the same theme. The level is always
+  // part of it, plugged in or not: a held or slowly charging battery shows
+  // its level's colour, and charging turns blue at CHARGING_BLUE_FROM, which
+  // falls inside a 2% step and so gets a mark of its own.
   function themeKey(state, rawSettings) {
     const settings = normalizeSettings(rawSettings);
     const kind = powerKind(state);
-    // While plugged in the level does not affect the colours, only the gauge.
-    const level = kind === "battery" || settings.gauge ? quantize(state.percentage) : "-";
+    const blue = kind === "charging" && state.percentage >= CHARGING_BLUE_FROM;
     const urgencyBucket = Math.round(urgency(state, settings) * 20);
     return [
-      settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind, level,
-      settings.gauge ? "g" : "n", settings.style, urgencyBucket,
+      settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind + (blue ? "+" : ""),
+      quantize(state.percentage), gaugeShown(settings) ? "g" : "n", settings.style, urgencyBucket,
     ].join(":");
   }
 
@@ -516,7 +522,7 @@
       tSidebar = clamp01((0.1 + 0.1 * u) * k);
     }
     const gaugeMinTint = alert ? 0.02 : GAUGE_MIN_TINT;
-    const gaugeOn = settings.gauge && !tank;
+    const gaugeOn = gaugeShown(settings);
     if (gaugeOn) tFrame = Math.max(tFrame, Math.min(0.5, gaugeMinTint * k));
     if (pulse) {
       tFrame = Math.min(0.75, tFrame + 0.25);

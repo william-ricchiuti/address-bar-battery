@@ -127,8 +127,29 @@ test("colour-blind palette stays on the blue/orange axis", () => {
   assert.ok(blue.h > 220 && blue.h < 270);
 });
 
-test("theme key: stable while plugged in, steps while draining, reacts to mode and settings", () => {
-  assert.strictEqual(C.themeKey(state(40, "charging"), { gauge: false }), C.themeKey(state(90, "charging"), { gauge: false }));
+test("theme key: states that share a key look the same, so no repaint is ever missed", () => {
+  // The largest colour difference between two states with the same key. A 2%
+  // step may move a colour a little; it may never change its meaning.
+  for (const style of ["tank", "vivid", "alert"]) for (const gauge of [true, false]) for (const dark of [true, false]) {
+    const settings = { style, gauge };
+    const seen = new Map();
+    for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      const key = C.themeKey(state(p, kind, dark), settings);
+      const { raw } = C.buildTheme(state(p, kind, dark), settings);
+      if (!seen.has(key)) seen.set(key, { p, raw });
+      const first = seen.get(key);
+      for (const surface of ["toolbar_field", "toolbar_field_border", "frame", "tab_selected"]) {
+        const d = distance(raw[surface], first.raw[surface]);
+        assert.ok(d < 0.05, `${style} gauge=${gauge} dark=${dark}: ${first.p}% and ${p}% ${kind} share a key but differ in ${surface} (${d.toFixed(3)})`);
+      }
+    }
+  }
+});
+
+test("theme key: steps with the level, reacts to mode and settings, ignores a setting with no effect", () => {
+  assert.notStrictEqual(C.themeKey(state(28, "charging"), { gauge: false }), C.themeKey(state(80, "charging"), { gauge: false }), "amber turns blue on the charger");
+  assert.notStrictEqual(C.themeKey(state(29, "charging"), null), C.themeKey(state(30, "charging"), null), "exactly at the blue threshold");
+  assert.strictEqual(C.themeKey(state(70), { style: "tank", gauge: true }), C.themeKey(state(70), { style: "tank", gauge: false }), "no gauge in the Address bar style");
   assert.notStrictEqual(C.themeKey(state(40, "charging"), null), C.themeKey(state(90, "charging"), null), "gauge follows the level while charging");
   assert.notStrictEqual(C.themeKey(state(70), null), C.themeKey(state(70), { gauge: false }));
   assert.strictEqual(C.themeKey(state(70), null), C.themeKey(state(70.4), null));

@@ -57,6 +57,7 @@ function draw() {
   form.elements.badge.checked = settings.badge;
   form.elements.enabled.checked = settings.enabled;
   form.elements.gauge.checked = settings.gauge;
+  $("gaugeRow").hidden = settings.style === "tank";
   form.elements.style.value = settings.style;
   form.elements.motion.checked = settings.motion;
   form.elements.notify.value = settings.notify;

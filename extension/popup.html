@@ -74,7 +74,8 @@
       <p class="hint">Address bar tints the address field with your charge. Gauge fills the tab strip to the level. Alert only stays neutral until the battery is low.</p>
     </fieldset>
 
-    <label class="check">
+    <!-- Hidden in the Address bar style, which draws no gauge (popup.js). -->
+    <label class="check" id="gaugeRow">
       <input type="checkbox" name="gauge">
       <span>Fill the tab strip to the battery level</span>
     </label>
