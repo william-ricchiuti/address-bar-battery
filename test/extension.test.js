@@ -97,6 +97,51 @@ test("choosing notifications: the choice survives a reading that arrives during 
   assert.strictEqual(saved, "thresholds", "saved before the question is answered");
 });
 
+test("notifications: a no that arrives after the popup is gone leaves a popup that shows Off and can ask again", async () => {
+  const ff = await running(reading(42), { onRequest: () => new Promise(() => {}) }); // the popup dies waiting
+  (await ff.open("popup")).change("notify", "critical");
+  await ff.settle();
+  const popup = await ff.open("popup");
+  assert.strictEqual(popup.form.notify.value, "off", "nothing is on without the permission");
+  assert.match(popup.$("notifyHint").textContent, /Choose Critical/);
+});
+
+test("notifications: a battery that is already low warns as soon as they are allowed, and again while nothing changes", async () => {
+  const ff = await running(reading(9), { local: { notify: "critical" } });
+  const low = () => ff.shown.filter((n) => n.id === "battery-gauge-low").length;
+  assert.strictEqual(low(), 0, "not allowed yet");
+  ff.grant();
+  await ff.settle();
+  assert.strictEqual(low(), 1, "allowed: no waiting for the next change");
+  ff.clickNotification("battery-gauge-test"); // clicking the test notification is not a snooze
+  const steady = async (minutes) => { for (let i = 0; i < minutes; i++) { await ff.advance(60000); ff.ports[0].say(reading(9)); await ff.settle(); } };
+  await steady(31);
+  assert.strictEqual(low(), 3, "every 15 minutes, with the same reading each time");
+  await steady(13);
+  await ff.advance(60000);
+  ff.ports[0].say(reading(8)); ff.ports[0].say(reading(7));
+  await ff.settle();
+  assert.strictEqual(low(), 4, "two readings in a row make one warning");
+});
+
+test("a helper that misses its heartbeat is restarted; a late message from the old one is ignored", async () => {
+  const ff = await running(reading(50));
+  ff.helper = (port) => port.say(reading(49));
+  await ff.advance(4 * 60000);
+  assert.ok(ff.ports.length >= 2, "restarted");
+  assert.strictEqual(ff.ports[0].closed, true, "the stuck one is gone");
+  ff.ports[0].onMessage.fire(reading(12));
+  await ff.settle();
+  assert.strictEqual(ff.storage.session.view.state.percentage, 49);
+});
+
+test("popup: at low battery it uses its own neutral surfaces, not the theme's red ones", async () => {
+  const ff = await running(reading(8), { local: { style: "vivid" } });
+  const { root } = await ff.open("popup");
+  const { panel } = C.buildTheme(reading(8), settings({ style: "vivid" }));
+  for (const name of Object.keys(panel)) assert.strictEqual(root.style[`--${name}`], C.css(panel[name]), name);
+});
+
 test("a low battery shows a warning, and clicking it snoozes even right after the permission was first granted", async () => {
   const ff = await running(reading(42), { local: { notify: "critical" } });
   ff.grant(); // granted while the background page is running

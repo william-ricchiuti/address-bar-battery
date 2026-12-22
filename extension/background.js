@@ -283,7 +283,13 @@ function keepNotified(next) {
   browser.storage.session.set({ notified }).catch(() => {});
 }
 
-async function maybeNotify(previous, state) {
+// One at a time: two readings in quick succession must not both warn.
+let notifying = Promise.resolve();
+function maybeNotify(state) {
+  notifying = notifying.then(() => notifyOnce(state)).catch((err) => console.warn("Address Bar Battery:", err));
+}
+
+async function notifyOnce(state) {
   const now = Date.now();
   const step = Colors.notifyStep({ mode: settings.notify, state, notified, now });
   if (!step.band) return keepNotified(step.notified);
@@ -327,19 +333,25 @@ async function onNotificationClicked(id) {
 }
 // browser.notifications exists only once the optional permission is granted,
 // which can happen while this page is running. Registering the same function
-// again is harmless.
+// again is harmless. A battery that is already low gets its warning right away.
 function listenForNotificationClicks() {
   if (browser.notifications) browser.notifications.onClicked.addListener(onNotificationClicked);
 }
 listenForNotificationClicks();
-browser.permissions.onAdded.addListener(listenForNotificationClicks);
+browser.permissions.onAdded.addListener(() => {
+  listenForNotificationClicks();
+  ready.then(() => { if (lastView && lastView.kind === "battery") maybeNotify(lastView.state); });
+});
 
 function render(view) {
   const previous = lastView;
   lastView = view;
   if (view.kind === "battery") helperDark = typeof view.state.dark === "boolean" ? view.state.dark : null;
+  // Before the "nothing changed" check: a repeat is due after some time, also
+  // when the reading stays the same.
+  if (view.kind === "battery") maybeNotify(view.state);
   const viewKey = JSON.stringify({ view, settings, dark: resolvedDark() });
-  if (painted.viewKey === viewKey) return; // nothing changed — no work at all
+  if (painted.viewKey === viewKey) return; // nothing changed: nothing to paint
   painted.viewKey = viewKey;
 
   if (view.kind === "battery") {
@@ -355,7 +367,6 @@ function render(view) {
       if (drained && ps.motion) pulseTheme(view);
     } else setTheme("reset", { kind: "paused" });
     showBattery(state);
-    maybeNotify(previous, state);
   } else {
     // No trustworthy reading: hand the chrome back to the user's own theme
     // rather than painting a made-up battery level.
@@ -492,6 +503,7 @@ function connect() {
   }, FIRST_MESSAGE_MS);
 
   p.onMessage.addListener((msg) => {
+    if (port !== p) return; // a last word from a helper we dropped
     const parsed = Colors.normalizeMessage(msg);
     if (!parsed) {
       console.warn("Address Bar Battery: ignoring unexpected host message:", msg);
@@ -526,7 +538,8 @@ function connect() {
   });
 
   p.onDisconnect.addListener(() => {
-    if (port === p) port = null;
+    if (port !== p) return;
+    port = null;
     clearTimeout(staleTimer);
     clearTimeout(stableTimer);
     clearTimeout(holdTimer);

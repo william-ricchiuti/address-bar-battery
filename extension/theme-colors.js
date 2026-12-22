@@ -649,7 +649,7 @@
   // ---------------------------------------------------------------------------
   // One step of the notification state machine, as a pure function so it can
   // be tested. `notified` remembers when each band last fired ({ low,
-  // critical, snoozeUntil } as timestamps). Returns the band to notify about
+  // critical, snoozeUntil } as timestamps, and the level at the last one). Returns the band to notify about
   // now ("low" | "critical" | null) and the record to keep.
   //
   //   critical  10% or less, or 30 minutes or less left. Repeats every 15
@@ -659,7 +659,10 @@
   // A band is only re-armed once the battery is clearly out of it (above 15% /
   // 25% and more than 45 / 75 minutes left), so a reading that wobbles on a
   // boundary, or a high level with little time left, does not fire again on
-  // every message. Plugging in clears everything, snooze included.
+  // every message. Without an estimate (the Linux helper sends none for its
+  // first half minute) only a level that has risen since the warning counts as
+  // clear: the battery was charged while the computer slept. Plugging in clears
+  // everything, snooze included.
   const NOTIFY_REPEAT_MS = 15 * 60 * 1000;
   const NOTIFY_SNOOZE_MS = 30 * 60 * 1000;
 
@@ -668,7 +671,8 @@
     if (state.on_ac || state.charging || state.charged) return { band: null, notified: {} };
     if (mode !== "critical" && mode !== "thresholds") return { band: null, notified: rec };
     const mins = Number.isInteger(state.minutes_remaining) ? state.minutes_remaining : null;
-    const clearOf = (pct, minutes) => state.percentage > pct && (mins === null || mins > minutes);
+    const risen = typeof rec.level !== "number" || state.percentage > rec.level + 5;
+    const clearOf = (pct, minutes) => state.percentage > pct && (mins === null ? risen : mins > minutes);
     if (clearOf(25, 75)) delete rec.low;
     if (clearOf(15, 45)) delete rec.critical;
     const criticalDue = state.percentage <= 10 || (mins !== null && mins <= 30);
@@ -681,6 +685,7 @@
     } else if (lowDue && !has("low")) band = "low";
     if (band) {
       rec[band] = now;
+      rec.level = state.percentage;
       if (band === "critical" && !has("low")) rec.low = now; // no "low" after a critical
     }
     return { band, notified: rec };

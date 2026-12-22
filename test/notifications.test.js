@@ -53,6 +53,15 @@ test("re-armed only once clearly out of the band", () => {
   assert.deepStrictEqual(c.fired, ["critical@10"], "16% with 40 minutes left is not clear of critical yet");
 });
 
+test("a restarted helper that has no estimate yet does not cause the same warning again", () => {
+  // The Linux helper sends no estimate for its first half minute.
+  const r = run("thresholds", [[40, 50], [40, null], [40, 50], [39, null], [39, 48]].map(([percentage, minutes_remaining]) => ({ percentage, minutes_remaining })));
+  assert.deepStrictEqual(r.fired, ["low@40"]);
+  // Charged while the computer slept, on a computer that gives no estimates.
+  const slept = run("critical", [9, 100, 9].map((percentage) => ({ percentage, minutes_remaining: null })));
+  assert.deepStrictEqual(slept.fired, ["critical@9", "critical@9"]);
+});
+
 test("plugging in clears everything, snooze included; unplugging low warns again", () => {
   let { notified } = run("critical", [{ percentage: 9 }]);
   notified = C.snoozeNotified(notified, 0);

@@ -17,6 +17,8 @@ let platform = "default";
 let retryFailed = false; // the last "Try again" did not find the helper
 let retryTimer = null;
 let notifyRefused = false; // the user just said no to the notifications permission
+let notifyGranted = null; // whether we have that permission; null until we know
+let asking = false; // Firefox's permission question is open
 let pausedBy = null; // "theme" when the extension paused itself for another theme
 
 // Paint the popup with the model's neutral surfaces and the state colour.
@@ -61,7 +63,9 @@ function draw() {
   $("gaugeRow").hidden = settings.style === "tank";
   form.elements.style.value = settings.style;
   form.elements.motion.checked = settings.motion;
-  form.elements.notify.value = settings.notify;
+  // A choice without the permission does nothing, so show what really happens.
+  // (It is left behind when the question closed the popup and the answer was no.)
+  form.elements.notify.value = notifyGranted === false && !asking ? "off" : settings.notify;
 
   if (view && view.kind === "battery") {
     const { state } = view;
@@ -127,8 +131,11 @@ form.addEventListener("change", async (event) => {
     // the permission a saved choice does nothing.
     const ask = async () => browser.permissions.request({ permissions: ["notifications"] });
     const answer = ask().catch(() => false);
+    asking = true;
     saveSettings();
-    if (!(await answer)) {
+    const yes = await answer;
+    asking = false;
+    if (!yes) {
       notifyRefused = true;
       form.elements.notify.value = "off";
       saveSettings();
@@ -162,6 +169,8 @@ const NOTIFY_HINT = $("notifyHint").textContent;
 async function refreshNotifyPermission() {
   let granted = false;
   try { granted = await browser.permissions.contains({ permissions: ["notifications"] }); } catch (err) {}
+  notifyGranted = granted;
+  draw();
   $("testNotification").hidden = !granted;
   $("notifyHint").textContent = notifyRefused
     ? "Notifications need permission. Theme and flash still work."
