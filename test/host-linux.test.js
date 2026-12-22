@@ -109,6 +109,18 @@ test("zero or absurd power draw gives no estimate", () => {
   assert.strictEqual(settling.minutes_remaining, null);
 });
 
+test("a discharge rate reported as a negative number still gives an estimate", () => {
+  const s = stateFor({ BAT0: battery({ capacity: 60, status: "Discharging", energy_now: 30000000, energy_full: 50000000, power_now: -10000000 }) });
+  assert.strictEqual(s.minutes_remaining, 180);
+});
+
+test("an empty battery bay (present=0) does not count, and on its own means no battery", () => {
+  const empty = battery({ present: 0, capacity: 0, status: "Unknown" });
+  const s = stateFor({ BAT0: battery({ present: 1, capacity: 90, status: "Discharging" }), BAT1: empty });
+  assert.strictEqual(s.percentage, 90);
+  assert.strictEqual(stateFor({ BAT1: empty, AC: { type: "Mains", online: 1 } }).has_battery, false);
+});
+
 test("dark mode and power-saver come from gsettings / powerprofilesctl when present", () => {
   const supplies = { BAT0: battery({ capacity: 60, status: "Discharging" }) };
   const dark = stateFor(supplies, { tools: true, fake: { "color-scheme": "'prefer-dark'", "power-profile": "power-saver" } });
@@ -117,9 +129,10 @@ test("dark mode and power-saver come from gsettings / powerprofilesctl when pres
   assert.deepStrictEqual([light.dark, light.low_power], [false, false]);
 });
 
-test("streams a framed message at start and when the state changes, then exits when stdin closes", async () => {
+test("streams a framed message at start and when the state changes, then exits when stdin closes", async (t) => {
   const dir = sysfs({ BAT0: battery({ capacity: 55, status: "Discharging" }), AC: { type: "Mains", online: 0 } });
   const child = spawn("/bin/bash", [HOST], { env: { ...env(dir), BATTERY_THEME_POLL: "1" } });
+  endAfter(t, child);
   const chunks = [];
   child.stdout.on("data", (c) => chunks.push(c));
   const messages = () => decode(Buffer.concat(chunks));
@@ -179,9 +192,10 @@ test("inside a Flatpak sandbox the light/dark answer of gsettings is not trusted
   assert.strictEqual(s.dark, null);
 });
 
-test("at the default 5s poll: exits within a second of stdin closing, and starts no sleep processes", async () => {
+test("at the default 5s poll: exits within a second of stdin closing, and starts no sleep processes", async (t) => {
   const dir = sysfs({ BAT0: battery({ capacity: 55, status: "Discharging" }) });
   const child = spawn("/bin/bash", [HOST], { env: env(dir) });
+  endAfter(t, child);
   await new Promise((r) => setTimeout(r, 800));
   const sleeps = spawnSync("pgrep", ["-g", String(child.pid), "sleep"], { encoding: "utf8" }).stdout.trim() ||
     spawnSync("pgrep", ["-P", String(child.pid), "sleep"], { encoding: "utf8" }).stdout.trim();
@@ -202,8 +216,14 @@ function runJson(dir) {
   return spawnSync("/bin/bash", [HOST, "--json"], { env: env(dir), encoding: "utf8" });
 }
 
-function stream(dir, extraEnv) {
+// Ends the helper when the test ends, pass or fail: a helper left running keeps
+// the whole test run from finishing. Closing stdin is how Firefox ends it;
+// killing only its main process would leave its background loop behind.
+const endAfter = (t, child) => t.after(() => child.stdin.end());
+
+function stream(t, dir, extraEnv) {
   const child = spawn("/bin/bash", [HOST], { env: { ...env(dir), ...extraEnv } });
+  endAfter(t, child);
   const chunks = [];
   child.stdout.on("data", (c) => chunks.push(c));
   const exited = new Promise((r) => child.on("exit", (code) => r(code)));
@@ -230,17 +250,17 @@ test("a missing sysfs is unknown, not 'no battery'", () => {
   assert.strictEqual(r.stdout, "");
 });
 
-test("a helper that cannot read the battery at start sends nothing and exits", async () => {
+test("a helper that cannot read the battery at start sends nothing and exits", async (t) => {
   const dir = sysfs({ BAT0: battery({ capacity: "garbage", status: "Discharging" }) });
-  const s = stream(dir, { BATTERY_THEME_POLL: "1" });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "1" });
   const code = await within(s.exited, 8000);
   assert.strictEqual(code, 1, "exits with an error after a few tries");
   assert.deepStrictEqual(s.messages(), [], "never claims there is no battery");
 });
 
-test("unreadable for a while mid-stream: the last reading stands, then the helper exits", async () => {
+test("unreadable for a while mid-stream: the last reading stands, then the helper exits", async (t) => {
   const dir = sysfs({ BAT0: battery({ capacity: 55, status: "Discharging" }), AC: { type: "Mains", online: 0 } });
-  const s = stream(dir, { BATTERY_THEME_POLL: "1", BATTERY_THEME_HEARTBEAT: "600" });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "1", BATTERY_THEME_HEARTBEAT: "600" });
   await wait(1500);
   assert.strictEqual(s.messages().length, 1);
   write(dir, "BAT0", { capacity: "garbage" });
@@ -249,13 +269,35 @@ test("unreadable for a while mid-stream: the last reading stands, then the helpe
   assert.ok(s.messages().every((m) => m.has_battery === true), "no 'no battery' message was ever sent");
 });
 
-test("an unchanged state is re-sent on the heartbeat, with hb", async () => {
+test("an unchanged state is re-sent on the heartbeat, with hb", async (t) => {
   const dir = sysfs({ BAT0: battery({ capacity: 55, status: "Discharging" }), AC: { type: "Mains", online: 0 } });
-  const s = stream(dir, { BATTERY_THEME_POLL: "1", BATTERY_THEME_HEARTBEAT: "2" });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "1", BATTERY_THEME_HEARTBEAT: "2" });
   await wait(5500);
   s.child.stdin.end();
   const m = s.messages();
   assert.ok(m.length >= 2, `re-sent while unchanged (${m.length} messages in 5.5 s)`);
   assert.ok(m.every((x) => x.hb === 2 && x.percentage === 55));
   await within(s.exited, 3000);
+});
+
+test("a moment of heavy load does not look like an emergency: the estimate is an average, reset by the charger", async (t) => {
+  const draining = { capacity: 60, status: "Discharging", energy_now: 30000000, energy_full: 50000000, power_now: 10000000 };
+  const dir = sysfs({ BAT0: battery(draining), AC: { type: "Mains", online: 0 } });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "0.1" });
+  await wait(2500);
+  assert.strictEqual(s.messages()[0].minutes_remaining, null, "still estimating at first");
+  assert.strictEqual(s.messages().at(-1).minutes_remaining, 180, "30 Wh at a steady 10 W");
+  // 65 W for a moment: on its own that would be 27 minutes left.
+  write(dir, "BAT0", { power_now: 65000000 });
+  await wait(250);
+  write(dir, "BAT0", { power_now: 10000000 });
+  await wait(500);
+  const estimates = s.messages().map((m) => m.minutes_remaining).filter((m) => m !== null);
+  assert.ok(estimates.some((m) => m < 180), "the load is noticed");
+  assert.ok(Math.min(...estimates) > 60, `but never as an emergency: ${estimates}`);
+  // Plugging in starts a new average; the drain says nothing about charging.
+  write(dir, "BAT0", { status: "Charging", power_now: 40000000 });
+  write(dir, "AC", { online: 1 });
+  await wait(2000);
+  assert.strictEqual(s.messages().at(-1).minutes_remaining, 30, "20 Wh to go at 40 W");
 });
