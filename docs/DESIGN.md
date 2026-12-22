@@ -72,7 +72,7 @@ All in `extension/theme-colors.js`; `preview.html` shows every state.
 
 - **Three styles** (`settings.style`): `tank` (Address bar; seeded for fresh installs with the badge on) keeps chrome neutral and tints the address field; `vivid` (Gauge; default for existing users) shows colour at every level with the tab-strip fill; `alert` (Alert only) stays neutral until low. Retired values map to the nearest kept style in `normalizeSettings`: `subtle` (1.9.0 Quiet until low) -> `alert`, `ambient` (prototype only) -> `tank`.
 - **The address field** (Address bar style) blends more of the colour in as urgency rises, so it stands out most when the battery is low. Its own test measures the difference between field and toolbar at every level.
-- **Repaints**: `themeKey` holds everything the paint depends on, the level included, in steps of 2%, so every 2% step repaints. The popup has its own neutral surfaces (`panel`), because the theme's low-battery colours are too strong to read settings on.
+- **Repaints**: `themeKey` holds everything the paint depends on, the level included, in steps of 2%, and in finer steps of urgency between 50% and 10%. The popup has its own neutral surfaces (`panel`), because the theme's low-battery colours are too strong to read settings on.
 - **Urgency** rises 0 to 1 between 50% and 10% and drives both hue and how much surface is tinted.
 - **Charging is blue from 30%.** Below that, and whenever plugged in but not charging (a charge limit, a weak charger), the colour is the actual level's: 5% on a charger is still red and urgent. Fully charged uses the full colour. Little time left (60 / 30 minutes) and Low Power Mode raise urgency on battery. Same in every style (`test/semantics.test.js`); charging at 99%+ reads "Finishing charge".
 - **OKLCH/OKLab** stops and blending. **WCAG-measured** text (4.5:1) and icons (3:1).
@@ -148,7 +148,7 @@ Never run: any Firefox on Windows, Snap Firefox, a real Linux laptop battery, a 
 
 Measured on a MacBook at 1.9.0, not since: the macOS helper used 0.21 CPU-seconds per 5 minutes when idle, the Linux helper (in Docker) 0.29. Firefox's own idle use was no different with the extension on or off.
 
-A steady battery repaints nothing; a 2% step costs exactly one repaint.
+A steady battery repaints nothing; a change costs at most one repaint per 1%, plus the flash at 20% and 10%.
 
 ## Full-screen notifications
 
@@ -156,7 +156,7 @@ Optional, off by default; the `notifications` permission is requested only from 
 
 - **Critical**: 10% or less, or 30 minutes or less left. Repeats every 15 minutes while it lasts. A click on the notification snoozes repeats for 30 minutes; a notification closing by itself does not.
 - **20% + 10%** adds **low**: 20% or less, or 60 minutes or less, once per discharge.
-- A band re-arms only once clearly out of it (above 15% / 25% *and* more than 45 / 75 minutes left). 
+- A band re-arms only once clearly out of it (above 15% / 25% *and* more than 45 / 75 minutes left; without an estimate, more than 5 points above the level of the last warning).
 - Plugging in clears everything, snooze included. A band is recorded as notified only once a notification was really shown, so granting the permission later still gets the next warning.
 - macOS native full screen keeps Firefox's toolbar visible by default, so the theme stays on screen there; notifications are for video full screen and hidden toolbars. The `userChrome/battery-fullscreen.css` companion stays a documented experiment until checked on a real MacBook (Hide Toolbars on/off, hover reveal, vertical tabs, light/dark, exit restore).
 

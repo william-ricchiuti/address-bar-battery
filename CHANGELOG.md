@@ -13,7 +13,7 @@ Fixed
 - The "?", "-" and "!" on the toolbar button are large enough to read.
 - The setup page says what really happens after "Keep my current theme", and describes the Windows helper correctly.
 - Linux: time remaining is averaged and no longer jumps about. An empty battery bay is ignored.
-- macOS and Linux: the installer says so when a computer has no battery. Linux: the uninstaller finds the helper wherever it was installed.
+- macOS and Linux: the installer says so when a computer has no battery. Linux: the uninstaller also looks where the helper was last installed, not only in the default folder.
 - Tab outlines: the installer finds profiles in `~/.config/mozilla/firefox`.
 
 ## 2.0.0
