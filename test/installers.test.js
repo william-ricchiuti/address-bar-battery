@@ -7,9 +7,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { withBlock } = require("../tools/pin-installer.js");
+
 const ROOT = path.join(__dirname, "..");
 const USERCHROME = path.join(ROOT, "userChrome", "install-userchrome.sh");
-const IMPORT = '@import "battery-theme.css"; /* Battery Theme */';
+const IMPORT = '@import "battery-theme.css"; /* Address Bar Battery */';
 
 // profiles: [{ dir, isDefault, inUse }] -> fake HOME with a profiles.ini.
 // inUse gives the profile an [Install...] section, which is how Firefox
@@ -71,6 +73,15 @@ test("userChrome.css left by the old installer is replaced by the import (with a
   assert.strictEqual(run(USERCHROME, home).status, 0);
   assert.strictEqual(read(path.join(dir, "userChrome.css")), IMPORT + "\n");
   assert.strictEqual(backups(dir).length, 1);
+
+  // Uninstalling without ever having updated removes that stylesheet, with a backup.
+  const old = fakeHome([{ dir: "abc.default-release" }]);
+  const oldDir = old.chrome("abc.default-release");
+  fs.mkdirSync(oldDir, { recursive: true });
+  fs.writeFileSync(path.join(oldDir, "userChrome.css"), "/* Battery Theme — userChrome.css\n */\n.old { color: red; }\n");
+  assert.match(run(USERCHROME, old.home, ["--uninstall"]).stdout, /Done/);
+  assert.ok(!fs.existsSync(path.join(oldDir, "userChrome.css")));
+  assert.strictEqual(backups(oldDir).length, 1);
 });
 
 test("several profiles: uses the one marked default, refuses to guess otherwise", () => {
@@ -138,6 +149,23 @@ test("a profile path with spaces, an absolute path (IsRelative=0) and Windows li
   assert.strictEqual(run(USERCHROME, h.home, ["--profile"]).status, 2, "--profile without a folder is a usage error");
 });
 
+test("Linux: a profile in the new ~/.config location is found, before an old Snap one", { skip: process.platform === "darwin" && "Linux paths" }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bt-home-"));
+  const profile = (dir) => {
+    fs.mkdirSync(path.join(home, dir, "abc.default-release"), { recursive: true });
+    fs.writeFileSync(path.join(home, dir, "profiles.ini"), "[Profile0]\nName=x\nIsRelative=1\nPath=abc.default-release\nDefault=1\n");
+    return path.join(home, dir, "abc.default-release", "chrome", "battery-theme.css");
+  };
+  const current = profile(".config/mozilla/firefox"), snap = profile("snap/firefox/common/.mozilla/firefox");
+  const r = spawnSync("/bin/bash", [USERCHROME], { env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(current));
+  assert.ok(!fs.existsSync(snap));
+  const moved = profile("cfg/mozilla/firefox");
+  spawnSync("/bin/bash", [USERCHROME], { env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, "cfg") } });
+  assert.ok(fs.existsSync(moved), "XDG_CONFIG_HOME is followed");
+});
+
 test("no profiles: fails with guidance and writes nothing", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bt-home-"));
   const r = run(USERCHROME, home);
@@ -155,6 +183,14 @@ test("uninstall removes only what was added", () => {
   assert.strictEqual(run(USERCHROME, home, ["--uninstall"]).status, 0);
   assert.strictEqual(read(path.join(dir, "userChrome.css")), mine);
   assert.ok(!fs.existsSync(path.join(dir, "battery-theme.css")));
+  const again = run(USERCHROME, home, ["--uninstall"]);
+  assert.match(again.stdout, /No tab outlines found in:/, "does not claim to have removed something");
+  assert.doesNotMatch(again.stdout, /Done/);
+});
+
+test("the full-screen stylesheet shows exactly the height of the meter line", () => {
+  const height = read(path.join(ROOT, "extension", "theme-colors.js")).match(/GAUGE_LINE_PX = (\d+)/)[1];
+  assert.match(read(path.join(ROOT, "userChrome", "battery-fullscreen.css")), new RegExp(`max-height: ${height}px`));
 });
 
 test("native host install writes a valid manifest pointing at the installed script; uninstall removes both", () => {
@@ -200,7 +236,8 @@ test("install.sh picks the right helper per system; Linux install and uninstall 
 
 test("install.sh piped from curl downloads the helper files and installs; --uninstall removes them", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bt-home-"));
-  const script = read(path.join(ROOT, "install.sh"));
+  // With this checkout's own checksums: the shipped ones are the release's.
+  const script = withBlock(read(path.join(ROOT, "install.sh")), "tree");
   // Simulate `curl ... | bash`: the script arrives on stdin and has no file of
   // its own, so it must fetch host files from BASE_URL (here: this checkout).
   const piped = (args = []) =>
@@ -311,6 +348,14 @@ test("uninstallers remove only our own files and leave look-alikes and links alo
   assert.match(r.stdout, /Left alone/);
   assert.ok(fs.existsSync(theirs));
 
+  const other = newHome();
+  fs.mkdirSync(path.dirname(linuxHelper(other)), { recursive: true });
+  fs.writeFileSync(linuxHelper(other), "#!/bin/sh\n# another app's helper\n");
+  const l = run(LINUX_UNINSTALL, other);
+  assert.strictEqual(l.status, 0);
+  assert.match(l.stdout, /Left alone/);
+  assert.ok(fs.existsSync(linuxHelper(other)), "the Linux uninstaller spares it too");
+
   const lhome = newHome();
   assert.strictEqual(run(LINUX_INSTALL, lhome).status, 0);
   const victim = path.join(lhome, "victim.txt");
@@ -321,6 +366,44 @@ test("uninstallers remove only our own files and leave look-alikes and links alo
   assert.ok(fs.lstatSync(linuxManifest(lhome)).isSymbolicLink(), "the link is not removed");
   assert.strictEqual(read(victim), "precious");
   assert.ok(!fs.existsSync(linuxHelper(lhome)), "our own helper is removed");
+});
+
+test("Linux uninstall finds the helper even when XDG_DATA_HOME is not what it was at install time", () => {
+  for (const folder of ["data", 'my "odd" data']) {
+    const home = newHome();
+    const data = path.join(home, folder);
+    const env = { PATH: process.env.PATH, HOME: home };
+    const bash = (script, extra) => spawnSync("/bin/bash", [script], { env: { ...env, ...extra }, encoding: "utf8" });
+    assert.strictEqual(bash(LINUX_INSTALL, { XDG_DATA_HOME: data }).status, 0);
+    const helper = path.join(data, "battery-theme", "battery-host.sh");
+    assert.ok(fs.existsSync(helper));
+    assert.strictEqual(bash(LINUX_UNINSTALL).status, 0);
+    assert.ok(!fs.existsSync(path.dirname(helper)), `${folder}: helper and its folder are gone`);
+    assert.ok(!fs.existsSync(linuxManifest(home)));
+  }
+  // Installed twice, to two places: both go.
+  const home = newHome(), other = path.join(home, "data");
+  const bash = (script, extra) => spawnSync("/bin/bash", [script], { env: { PATH: process.env.PATH, HOME: home, ...extra } });
+  bash(LINUX_INSTALL);
+  bash(LINUX_INSTALL, { XDG_DATA_HOME: other });
+  bash(LINUX_UNINSTALL);
+  for (const d of [other, path.join(home, ".local", "share")]) assert.ok(!fs.existsSync(path.join(d, "battery-theme")), d);
+});
+
+test("on a computer without a battery the installers say so", () => {
+  const sysfs = fs.mkdtempSync(path.join(os.tmpdir(), "bt-sysfs-"));
+  const pmset = fs.mkdtempSync(path.join(os.tmpdir(), "bt-test-"));
+  fs.writeFileSync(path.join(pmset, "batt"), "Now drawing from 'AC Power'\n");
+  fs.writeFileSync(path.join(pmset, "lowpower"), "0");
+  for (const script of [LINUX_INSTALL, MAC_INSTALL]) {
+    const r = spawnSync("/bin/bash", [script], {
+      env: { PATH: `${path.join(__dirname, "fake-bin")}:${process.env.PATH}`, HOME: newHome(), BATTERY_THEME_SYSFS: sysfs, FAKE_DIR: pmset },
+      encoding: "utf8",
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /this computer reports no battery/);
+    assert.doesNotMatch(r.stdout, /reads the battery/);
+  }
 });
 
 test("installers run the installed helper as a check, and fail when it is broken", () => {
@@ -344,7 +427,7 @@ test("install.sh piped from curl stops, writing nothing, when a download does no
   fs.cpSync(path.join(ROOT, "host"), path.join(mirror, "host"), { recursive: true });
   fs.appendFileSync(path.join(mirror, "host", "mac", "battery-host.sh"), "\n# changed after the installer was released\n");
   const r = spawnSync("/bin/bash", ["-s"], {
-    input: read(path.join(ROOT, "install.sh")),
+    input: withBlock(read(path.join(ROOT, "install.sh")), "tree"),
     cwd: home,
     env: { PATH: process.env.PATH, HOME: home, BATTERY_THEME_OS: "Darwin", BATTERY_THEME_BASE_URL: `file://${mirror}` },
     encoding: "utf8",

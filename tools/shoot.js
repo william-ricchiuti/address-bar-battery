@@ -148,7 +148,7 @@ async function shoot(name, sc, outDir) {
     // icon; a user never sees those, so take them off for the picture.
     await b.chrome(`document.documentElement.removeAttribute("remotecontrol");`);
     await sleep(sc.store ? 4000 : 1500);
-    const file = path.join(outDir, `${name}.png`);
+    const file = path.join(outDir, `${name.replace(/^store-/, "")}.png`);
     if (sc.whole) await b.screenshot(file, scale);
     else {
       await b.client.setContext("chrome");

@@ -26,7 +26,7 @@ BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ri
 # that does not match (a newer or half-updated main, a broken proxy, a
 # different BASE_URL) stops the install before anything is written.
 # Written by `node tools/pin-installer.js`; test/installer-pin.test.js fails
-# when they no longer match the files in host/.
+# when they no longer match the files at REF.
 # BEGIN PINNED
 PINNED="
 mac/battery-host.sh f3a39d6ed5c0c1e5892ea1f14fbab37cc194d6cdb163dad08fa122cd09a26c9f

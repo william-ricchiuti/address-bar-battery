@@ -15,6 +15,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # weekly: a new Firefox can change what the theme does with no change here
   workflow_dispatch:
     inputs:
       windows:
@@ -31,12 +33,15 @@ jobs:
   unit:
     name: Unit tests, lint, zip (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # with the tags: install.sh is checked against the released helper
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -51,7 +56,7 @@ jobs:
           test/*.test.js
       - name: Unit test summary (pass / skip / fail)
         if: ${{ !cancelled() }}
-        run: node tools/test-summary.js "$RUNNER_TEMP/unit.tap" "Unit tests, ${{ matrix.os }}" --min-tests 50
+        run: node tools/test-summary.js "$RUNNER_TEMP/unit.tap" "Unit tests, ${{ matrix.os }}" --min-passed 140
       - name: web-ext lint
         run: npm run lint
       - name: Store zip matches extension/
@@ -68,6 +73,7 @@ jobs:
   e2e:
     name: Real Firefox (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -114,12 +120,13 @@ jobs:
             test/e2e/*.e2e.js
       - name: End-to-end summary (pass / skip / fail)
         if: ${{ !cancelled() }}
-        run: node tools/test-summary.js "$RUNNER_TEMP/e2e.tap" "End-to-end, ${{ matrix.name }}" --min-tests 15
+        run: node tools/test-summary.js "$RUNNER_TEMP/e2e.tap" "End-to-end, ${{ matrix.name }}" --min-passed 22
 
   windows:
     name: Windows helper on real Windows (manual, never run before)
     if: github.event_name == 'workflow_dispatch' && inputs.windows
     runs-on: windows-2025
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

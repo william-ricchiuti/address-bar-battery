@@ -28,17 +28,18 @@ let settings = Colors.normalizeSettings(null);
 // ---------------------------------------------------------------------------
 const PLACEHOLDER_GREY = "#8f8f98"; // readable on both light and dark default toolbars
 function svgIcon(inner, outline = PLACEHOLDER_GREY) {
-  // Mini browser window: the address-bar pill inside fills to the charge.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <rect x="1" y="2" width="14" height="12" rx="2.5" fill="none" stroke="${outline}" stroke-width="1.1"/>
-  <circle cx="3.6" cy="4.6" r="0.9" fill="#ff5f57"/>
-  <circle cx="6.2" cy="4.6" r="0.9" fill="#febc2e"/>
-  <circle cx="8.8" cy="4.6" r="0.9" fill="#28c840"/>
   ${inner}
 </svg>`;
   return "data:image/svg+xml;base64," + btoa(svg);
 }
 
+// Mini browser window: the address-bar pill inside fills to the charge.
+const WINDOW_DOTS =
+  `<circle cx="3.6" cy="4.6" r="0.9" fill="#ff5f57"/>` +
+  `<circle cx="6.2" cy="4.6" r="0.9" fill="#febc2e"/>` +
+  `<circle cx="8.8" cy="4.6" r="0.9" fill="#28c840"/>`;
 function batteryIcon(state) {
   const built = Colors.buildTheme(shown(state), settings);
   const fillColor = Colors.css(built.accent);
@@ -49,17 +50,18 @@ function batteryIcon(state) {
     : "";
   const outline = settings.enabled ? Colors.css(built.raw.icons) : PLACEHOLDER_GREY;
   return svgIcon(
+    WINDOW_DOTS +
     `<rect x="2.4" y="7" width="11.2" height="3.4" rx="1.7" fill="#2a2a32"/>` +
     `<rect x="2.4" y="7" width="${w}" height="3.4" rx="1.7" fill="${fillColor}"/>${bolt}`,
     outline
   );
 }
 
-// Empty address bar with a mark in it: "?" = no data, "-" = no battery.
+// An empty window with a mark: "?" = no data, "-" = no battery, "!" = old
+// helper. The mark fills the window, so it can be read at 16px.
 function placeholderIcon(mark) {
   return svgIcon(
-    `<rect x="2.4" y="7" width="11.2" height="3.4" rx="1.7" fill="none" stroke="${PLACEHOLDER_GREY}" stroke-width="0.7"/>` +
-    `<text x="8" y="10" font-family="sans-serif" font-size="4.2" font-weight="700" text-anchor="middle" fill="${PLACEHOLDER_GREY}">${mark}</text>`
+    `<text x="8" y="11.9" font-family="sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="${PLACEHOLDER_GREY}">${mark}</text>`
   );
 }
 
@@ -281,7 +283,13 @@ function keepNotified(next) {
   browser.storage.session.set({ notified }).catch(() => {});
 }
 
-async function maybeNotify(previous, state) {
+// One at a time: two readings in quick succession must not both warn.
+let notifying = Promise.resolve();
+function maybeNotify(state) {
+  notifying = notifying.then(() => notifyOnce(state)).catch((err) => console.warn("Address Bar Battery:", err));
+}
+
+async function notifyOnce(state) {
   const now = Date.now();
   const step = Colors.notifyStep({ mode: settings.notify, state, notified, now });
   if (!step.band) return keepNotified(step.notified);
@@ -313,26 +321,39 @@ async function maybeNotify(previous, state) {
   keepNotified(next);
 }
 
-if (browser.notifications) {
-  const snooze = (id) => {
-    if (id !== "battery-gauge-low") return;
-    notified = Colors.snoozeNotified(notified, Date.now());
-    browser.storage.session.set({ notified }).catch(() => {});
-  };
-  if (browser.notifications.onClicked) browser.notifications.onClicked.addListener(async (id) => {
-    snooze(id);
-    try { if (browser.action.openPopup) await browser.action.openPopup(); } catch (err) {}
-  });
-  // Firefox cannot tell user dismissal from system auto-close in onClosed,
-  // so only a click snoozes. Auto-close must not suppress critical repeats.
+// Clicking a warning snoozes it. Firefox cannot tell user dismissal from
+// system auto-close in onClosed, so only a click counts: auto-close must not
+// suppress critical repeats.
+async function onNotificationClicked(id) {
+  if (id === "battery-gauge-low") {
+    // After the record is loaded (the click may have woken this page) and
+    // after a warning that is just being shown, or either would undo it.
+    const now = Date.now();
+    notifying = Promise.all([ready, notifying]).then(() => keepNotified(Colors.snoozeNotified(notified, now)));
+  }
+  try { if (browser.action.openPopup) await browser.action.openPopup(); } catch (err) {}
 }
+// browser.notifications exists only once the optional permission is granted,
+// which can happen while this page is running. Registering the same function
+// again is harmless. A battery that is already low gets its warning right away.
+function listenForNotificationClicks() {
+  if (browser.notifications) browser.notifications.onClicked.addListener(onNotificationClicked);
+}
+listenForNotificationClicks();
+browser.permissions.onAdded.addListener(() => {
+  listenForNotificationClicks();
+  ready.then(() => { if (lastView && lastView.kind === "battery") maybeNotify(lastView.state); });
+});
 
 function render(view) {
   const previous = lastView;
   lastView = view;
   if (view.kind === "battery") helperDark = typeof view.state.dark === "boolean" ? view.state.dark : null;
+  // Before the "nothing changed" check: a repeat is due after some time, also
+  // when the reading stays the same.
+  if (view.kind === "battery") maybeNotify(view.state);
   const viewKey = JSON.stringify({ view, settings, dark: resolvedDark() });
-  if (painted.viewKey === viewKey) return; // nothing changed — no work at all
+  if (painted.viewKey === viewKey) return; // nothing changed: nothing to paint
   painted.viewKey = viewKey;
 
   if (view.kind === "battery") {
@@ -348,7 +369,6 @@ function render(view) {
       if (drained && ps.motion) pulseTheme(view);
     } else setTheme("reset", { kind: "paused" });
     showBattery(state);
-    maybeNotify(previous, state);
   } else {
     // No trustworthy reading: hand the chrome back to the user's own theme
     // rather than painting a made-up battery level.
@@ -389,6 +409,7 @@ const STALE_GRACE_MS = 30000;
 const staleAfterMs = (hb) => hb * 2000 + STALE_GRACE_MS;
 
 let port = null;
+let connectedAt = 0;    // when the current port was opened
 let lastMessageAt = 0;  // when the current port last sent a valid message
 let heartbeat = null;   // the current helper's "hb", or null
 let failures = 0;
@@ -458,7 +479,8 @@ function connect() {
   port = p;
   lastMessageAt = 0;
   heartbeat = null;
-  const connectedAt = Date.now();
+  const openedAt = Date.now();
+  connectedAt = openedAt;
   let gotMessage = false;
   let held = null;      // latest reading from a helper we do not trust yet
   let holdTimer = null;
@@ -483,6 +505,7 @@ function connect() {
   }, FIRST_MESSAGE_MS);
 
   p.onMessage.addListener((msg) => {
+    if (port !== p) return; // a last word from a helper we dropped
     const parsed = Colors.normalizeMessage(msg);
     if (!parsed) {
       console.warn("Address Bar Battery: ignoring unexpected host message:", msg);
@@ -517,14 +540,15 @@ function connect() {
   });
 
   p.onDisconnect.addListener(() => {
-    if (port === p) port = null;
+    if (port !== p) return;
+    port = null;
     clearTimeout(staleTimer);
     clearTimeout(stableTimer);
     clearTimeout(holdTimer);
     clearTimeout(silentTimer);
     const reason = p.error ? p.error.message : "host exited";
     console.warn("Address Bar Battery: host disconnected:", reason);
-    if (gotMessage && Date.now() - connectedAt > STABLE_MS) {
+    if (gotMessage && Date.now() - openedAt > STABLE_MS) {
       // It had been working for a while, so this is a one-off crash or a
       // sleep/wake hiccup. Keep the current theme and retry right away; the
       // watchdog alarm is the backstop if this page gets suspended first.
@@ -556,11 +580,27 @@ function checkFresh() {
   if (!port || !heartbeat || !lastMessageAt) return;
   if (Date.now() - lastMessageAt <= staleAfterMs(heartbeat)) return;
   console.warn(`Address Bar Battery: helper silent for ${Math.round((Date.now() - lastMessageAt) / 1000)} s (heartbeat ${heartbeat} s); restarting it`);
+  dropPort();
+  connect();
+}
+
+// Lets go of the current helper; Firefox then ends it.
+function dropPort() {
   const old = port;
   port = null;
   clearTimeout(staleTimer);
   try { old.disconnect(); } catch (err) {}
-  connect();
+}
+
+// "Try again" with a helper that is running but no use: one that is too old,
+// or one that has had its time and said nothing. The user may just have
+// installed a new one, and only a new connection starts it. A helper that is
+// still within its first seconds is left alone, so pressing twice is harmless.
+function dropUselessHelper() {
+  if (!port) return;
+  const outdated = lastMessageAt > 0 && lastView && lastView.kind === "old-helper";
+  const silent = lastMessageAt === 0 && Date.now() - connectedAt >= FIRST_MESSAGE_MS;
+  if (outdated || silent) dropPort();
 }
 
 // The watchdog reconnects after a host failure, revives the connection if
@@ -578,6 +618,7 @@ browser.alarms.onAlarm.addListener((alarm) => {
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg || (msg.type !== "wake" && msg.type !== "retry")) return;
   ready.then(() => {
+    if (msg.type === "retry") dropUselessHelper();
     connect();
     // Firefox 140 does not deliver the prefers-color-scheme change event to
     // this page (160 does), so there an OS light/dark switch is picked up on

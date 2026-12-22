@@ -37,24 +37,34 @@ const distance = (x, y) => {
 
 test("every text colour meets WCAG AA on its surface, in every state", () => {
   let worst = { ratio: Infinity };
-  for (const palette of Object.keys(C.PALETTES)) {
-    for (const intensity of [0.5, 1, 1.5, 2]) {
-      for (const dark of [true, false]) {
-        for (const kind of ["battery", "ac", "charging"]) {
-          for (let p = 0; p <= 100; p++) {
-            for (const gauge of [true, false]) {
-            const { raw } = C.buildTheme(state(p, kind, dark), { palette, intensity, gauge });
-            for (const [fg, bg] of TEXT_PAIRS) {
-              const ratio = C.contrast(raw[fg], raw[bg]);
-              if (ratio < worst.ratio) worst = { ratio, fg, bg, palette, intensity, dark, kind, p, gauge };
-            }
-            }
-          }
+  for (const style of ["tank", "vivid", "alert"]) for (const palette of Object.keys(C.PALETTES))
+    for (const intensity of [0.5, 1, 1.5, 2]) for (const dark of [true, false]) for (const gauge of [true, false])
+      for (const kind of ["battery", "ac", "charging"]) for (let p = 0; p <= 100; p++) {
+        const { raw } = C.buildTheme(state(p, kind, dark), { style, palette, intensity, gauge });
+        for (const [fg, bg] of TEXT_PAIRS) {
+          const ratio = C.contrast(raw[fg], raw[bg]);
+          if (ratio < worst.ratio) worst = { ratio, fg, bg, style, palette, intensity, dark, kind, p, gauge };
         }
       }
-    }
-  }
   assert.ok(worst.ratio >= C.MIN_CONTRAST, `worst contrast ${worst.ratio.toFixed(2)}: ${JSON.stringify(worst)}`);
+});
+
+test("inactive tab titles stay readable as Firefox draws them, faded to about 60%", () => {
+  const worst = (style, dark, intensity) => {
+    let least = Infinity;
+    for (const palette of Object.keys(C.PALETTES)) for (const kind of ["battery", "ac", "charging"]) for (let p = 0; p <= 100; p++) {
+      const { raw, gauge } = C.buildTheme(state(p, kind, dark), { style, palette, intensity });
+      for (const bg of [raw.frame, raw.frame_inactive, ...(gauge ? [gauge.empty] : [])]) {
+        least = Math.min(least, C.contrast(C.faded(raw.tab_background_text, bg), bg));
+      }
+    }
+    return least;
+  };
+  assert.ok(worst("tank", true, 1) >= C.MIN_CONTRAST, "Address bar, dark: full text contrast");
+  // Elsewhere the fade puts 4.5:1 out of reach in some states; 3:1 always holds.
+  for (const style of ["tank", "vivid", "alert"]) for (const dark of [true, false]) for (const intensity of [0.5, 1, 1.5]) {
+    assert.ok(worst(style, dark, intensity) >= 3, `${style} dark=${dark} x${intensity}: ${worst(style, dark, intensity).toFixed(2)}`);
+  }
 });
 
 test("theme output is well-formed", () => {
@@ -127,8 +137,29 @@ test("colour-blind palette stays on the blue/orange axis", () => {
   assert.ok(blue.h > 220 && blue.h < 270);
 });
 
-test("theme key: stable while plugged in, steps while draining, reacts to mode and settings", () => {
-  assert.strictEqual(C.themeKey(state(40, "charging"), { gauge: false }), C.themeKey(state(90, "charging"), { gauge: false }));
+test("theme key: states that share a key look the same, so no repaint is ever missed", () => {
+  // The largest colour difference between two states with the same key. A 2%
+  // step may move a colour a little; it may never change its meaning.
+  for (const style of ["tank", "vivid", "alert"]) for (const gauge of [true, false]) for (const dark of [true, false]) {
+    const settings = { style, gauge };
+    const seen = new Map();
+    for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      const key = C.themeKey(state(p, kind, dark), settings);
+      const { raw } = C.buildTheme(state(p, kind, dark), settings);
+      if (!seen.has(key)) seen.set(key, { p, raw });
+      const first = seen.get(key);
+      for (const surface of ["toolbar_field", "toolbar_field_border", "frame", "tab_selected"]) {
+        const d = distance(raw[surface], first.raw[surface]);
+        assert.ok(d < 0.05, `${style} gauge=${gauge} dark=${dark}: ${first.p}% and ${p}% ${kind} share a key but differ in ${surface} (${d.toFixed(3)})`);
+      }
+    }
+  }
+});
+
+test("theme key: steps with the level, reacts to mode and settings, ignores a setting with no effect", () => {
+  assert.notStrictEqual(C.themeKey(state(28, "charging"), { gauge: false }), C.themeKey(state(80, "charging"), { gauge: false }), "amber turns blue on the charger");
+  assert.notStrictEqual(C.themeKey(state(29, "charging"), null), C.themeKey(state(30, "charging"), null), "exactly at the blue threshold");
+  assert.strictEqual(C.themeKey(state(70), { style: "tank", gauge: true }), C.themeKey(state(70), { style: "tank", gauge: false }), "no gauge in the Address bar style");
   assert.notStrictEqual(C.themeKey(state(40, "charging"), null), C.themeKey(state(90, "charging"), null), "gauge follows the level while charging");
   assert.notStrictEqual(C.themeKey(state(70), null), C.themeKey(state(70), { gauge: false }));
   assert.strictEqual(C.themeKey(state(70), null), C.themeKey(state(70.4), null));
@@ -337,6 +368,34 @@ test("the style lineup is Address bar, Gauge and Alert only", () => {
     assert.strictEqual(healthy("tank").gauge, null, "Address bar draws no tab-strip gauge");
     assert.ok(distance(low("tank").raw.toolbar_field_border, healthy("tank").raw.toolbar_field_border) > 0.15, "Address bar field border changes band");
   }
+});
+
+test("Address bar style: the address field stands out at every level, and most when the battery is low", () => {
+  for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false]) for (const intensity of [0.5, 1, 1.5]) {
+    const apart = (p, kind) => {
+      const { raw } = C.buildTheme(state(p, kind, dark), { style: "tank", palette, intensity });
+      return distance(raw.toolbar_field, raw.toolbar);
+    };
+    const label = `${palette}/${dark ? "dark" : "light"}/x${intensity}`;
+    for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      assert.ok(apart(p, kind) >= (intensity < 1 ? 0.05 : 0.08), `${label}: field fades into the toolbar at ${p}% ${kind} (${apart(p, kind).toFixed(3)})`);
+    }
+    for (let p = 0; p <= 20; p++) {
+      assert.ok(apart(p, "battery") > apart(82, "battery"), `${label}: field is fainter at ${p}% than at 82%`);
+    }
+  }
+});
+
+test("popup: text and the battery meter stay readable in every style, at every tint strength", () => {
+  for (const style of ["tank", "vivid", "alert"]) for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false])
+    for (const intensity of [0.5, 1, 1.5]) for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      const { panel, accent } = C.buildTheme(state(p, kind, dark), { style, palette, intensity });
+      const label = `${style}/${palette}/${dark ? "dark" : "light"}/x${intensity} ${p}% ${kind}`;
+      assert.ok(C.contrast(panel.text, panel.field) >= C.MIN_CONTRAST, `option labels: ${label}`);
+      assert.ok(C.contrast(panel.text, panel.bg) >= C.MIN_CONTRAST, `text: ${label}`);
+      assert.ok(C.contrast(panel.muted, panel.bg) >= C.MIN_CONTRAST, `hints: ${label}`);
+      assert.ok(C.contrast(accent, panel.field) >= 3, `meter: ${label} (${C.contrast(accent, panel.field).toFixed(2)})`);
+    }
 });
 
 test("low battery stays urgent on AC and while charging", () => {

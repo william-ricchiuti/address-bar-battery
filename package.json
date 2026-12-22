@@ -1,6 +1,6 @@
 {
-  "name": "battery-theme",
-  "description": "Firefox theme that reflects laptop battery state (extension + native messaging host)",
+  "name": "address-bar-battery",
+  "description": "Your Firefox address bar changes colour with your laptop battery (add-on + helper script)",
   "scripts": {
     "test": "node --test test/*.test.js",
     "lint": "web-ext lint --source-dir extension",
@@ -9,6 +9,7 @@
     "sign": "web-ext sign --source-dir extension --artifacts-dir web-ext-artifacts --channel unlisted",
     "check": "npm test && npm run lint && npm run check:zip",
     "gauge": "node tools/build-gauge.js",
+    "states": "node tools/build-states.js",
     "pin:installer": "node tools/pin-installer.js",
     "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.js",
     "check:zip": "node tools/check-zip.js",

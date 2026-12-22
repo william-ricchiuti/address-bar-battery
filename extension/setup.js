@@ -6,6 +6,7 @@
 const Help = globalThis.BatteryHelp;
 const $ = (id) => document.getElementById(id);
 let view = null;
+let tintOn = true; // false after "Keep my current theme"
 let checking = null;
 
 function draw() {
@@ -19,23 +20,27 @@ function draw() {
   if (!connected) return;
   $("doneText").textContent =
     view.kind === "battery"
-      ? `The helper is running and reports ${view.state.percentage}%. Firefox will now follow your battery.`
+      ? `The helper is running and reports ${view.state.percentage}%. ` + (tintOn
+        ? "Firefox will now follow your battery."
+        : "Your theme is unchanged. To turn the battery colours on, tick \u201cTint Firefox with the battery colour\u201d in the battery button.")
       : "The helper is running, but this computer doesn't report a battery, so Address Bar Battery will leave your Firefox theme alone.";
 }
 
 async function readView() {
   view = (await browser.storage.session.get("view")).view || null;
+  const { settings } = await browser.storage.local.get("settings");
+  tintOn = !settings || settings.enabled !== false;
   draw();
 }
 
 $("why").textContent = Help.why;
-$("download").textContent = Help.download;
 $("source").href = Help.repoUrl;
 browser.runtime.getPlatformInfo().then((info) => {
   const help = Help.forPlatform(info.os);
   $("how").textContent = help.how;
   $("command").textContent = help.command;
   $("uninstall").textContent = help.uninstall;
+  $("does").textContent = help.does;
   $("files").replaceChildren(...help.files.map((f) => Object.assign(document.createElement("li"), { textContent: f })));
 });
 
@@ -105,9 +110,7 @@ $("check").addEventListener("click", () => {
 });
 
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area !== "session" || !changes.view) return;
-  view = changes.view.newValue || null;
-  draw();
+  if ((area === "session" && changes.view) || (area === "local" && changes.settings)) readView();
 });
 
 readView();

@@ -71,13 +71,37 @@ refresh_slow() {
     fi
 }
 
+# Power draw jumps from second to second (a page loading, a compile), so an
+# estimate from one reading is off by hours and can look like an emergency.
+# The estimate uses the average draw since the charger last changed. After
+# $RATE_WINDOW polls (3 minutes at the default poll) it becomes a running
+# average, in which older readings count less and less. It is null, "still
+# estimating", for the first $RATE_WARMUP of them: Firefox starting up is
+# itself such a jump. --json and --once answer from their single reading.
+RATE_WINDOW=36
+RATE_WARMUP=6
+rate_avg=0
+rate_count=0
+rate_kind=""
+average_rate() { # <discharging|charging> <rate now>
+    if [ "$rate_kind" != "$1" ]; then
+        rate_kind="$1"
+        rate_count=0
+        rate_avg=0
+    fi
+    [ "$rate_count" -lt "$RATE_WINDOW" ] && rate_count=$((rate_count + 1))
+    rate_avg=$((rate_avg + ($2 - rate_avg) / rate_count))
+}
+
+# Puts the state in $STATE. Returns 1 when it cannot be read. Not run in a
+# subshell: the average draw has to survive from one poll to the next.
+STATE=""
 read_state() {
     local d type scope status
     local count=0 cap_sum=0 now_sum=0 full_sum=0 rate_sum=0 have_energy=1
     local on_ac=false charging=false charged=false any_discharging=false all_full=true
     local percentage=null minutes=null unreadable=0
 
-    # Returns 1 (and prints nothing) when the state cannot be read.
     [ -d "$SYSFS" ] && [ -r "$SYSFS" ] && [ -x "$SYSFS" ] || return 1
     for d in "$SYSFS"/*; do
         [ -d "$d" ] || continue
@@ -100,6 +124,9 @@ read_state() {
                         nintendo_switch_controller_battery_*|steam-controller-*|apple_mfi_*|wiimote_battery_*) continue ;;
                     esac
                 fi
+                # An empty battery bay can still be listed, with a level of 0.
+                read_file "$d/present"
+                [ "$REPLY" = 0 ] && continue
                 read_file "$d/capacity"
                 if ! is_uint "$REPLY"; then
                     unreadable=$((unreadable + 1))
@@ -129,6 +156,7 @@ read_state() {
                     read_file "$d/charge_full"; full="$REPLY"
                     read_file "$d/current_now"; rate="$REPLY"
                 fi
+                rate="${rate#-}" # some drivers report a discharge as negative
                 if is_uint "$now" && is_uint "$full" && [ "$full" -gt 0 ]; then
                     now_sum=$((now_sum + now))
                     full_sum=$((full_sum + full))
@@ -143,9 +171,9 @@ read_state() {
     if [ "$count" -eq 0 ]; then
         # A laptop battery is there but its level cannot be read: unknown.
         [ "$unreadable" -gt 0 ] && return 1
-        printf '{"v":1,"has_battery":false,"percentage":null,"on_ac":true,"charging":false,"charged":false,"minutes_remaining":null,"low_power":%s,"dark":%s,"hb":%s}' \
+        printf -v STATE '{"v":1,"has_battery":false,"percentage":null,"on_ac":true,"charging":false,"charged":false,"minutes_remaining":null,"low_power":%s,"dark":%s,"hb":%s}' \
             "$low_power" "$dark" "$HEARTBEAT"
-        return
+        return 0
     fi
 
     if [ "$count" -gt 1 ] && [ "$have_energy" -eq 1 ]; then
@@ -163,19 +191,24 @@ read_state() {
         charged=true
     fi
 
+    # Neither draining nor charging: the next average starts afresh.
+    [ "$any_discharging" = false ] && [ "$charging" = false ] && rate_kind=""
     if [ "$have_energy" -eq 1 ] && [ "$rate_sum" -gt 0 ]; then
         if [ "$any_discharging" = true ]; then
-            minutes=$((now_sum * 60 / rate_sum))
+            average_rate discharging "$rate_sum"
+            minutes=$((now_sum * 60 / rate_avg))
         elif [ "$charging" = true ] && [ "$full_sum" -gt "$now_sum" ]; then
-            minutes=$(((full_sum - now_sum) * 60 / rate_sum))
+            average_rate charging "$rate_sum"
+            minutes=$(((full_sum - now_sum) * 60 / rate_avg))
         fi
+        [ "$rate_count" -lt "$RATE_WARMUP" ] && minutes=null
         # Ignore nonsense from a rate that is still settling.
         if [ "$minutes" != null ] && { [ "$minutes" -le 0 ] || [ "$minutes" -gt 2880 ]; }; then
             minutes=null
         fi
     fi
 
-    printf '{"v":1,"has_battery":true,"percentage":%s,"on_ac":%s,"charging":%s,"charged":%s,"minutes_remaining":%s,"low_power":%s,"dark":%s,"hb":%s}' \
+    printf -v STATE '{"v":1,"has_battery":true,"percentage":%s,"on_ac":%s,"charging":%s,"charged":%s,"minutes_remaining":%s,"low_power":%s,"dark":%s,"hb":%s}' \
         "$percentage" "$on_ac" "$charging" "$charged" "$minutes" "$low_power" "$dark" "$HEARTBEAT"
 }
 
@@ -185,15 +218,14 @@ last_state=""
 last_sent=-1
 failures=0
 send_state() {
-    local msg
-    if ! msg="$(read_state)"; then
+    if ! read_state; then
         failures=$((failures + 1))
         return 1
     fi
     failures=0
-    if [ "$msg" != "$last_state" ] || [ "$last_sent" -lt 0 ] || [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ]; then
-        emit "$msg"
-        last_state="$msg"
+    if [ "$STATE" != "$last_state" ] || [ "$last_sent" -lt 0 ] || [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ]; then
+        emit "$STATE"
+        last_state="$STATE"
         last_sent=$SECONDS
     fi
 }
@@ -202,13 +234,14 @@ refresh_slow
 
 # --once: print one framed message and exit. --json: print the bare state.
 # Both exit 3, printing nothing, when the state cannot be read.
+case "${1:-}" in --once | --json) RATE_WARMUP=1 ;; esac
 if [ "$1" = "--once" ]; then
     send_state || exit 3
     exit 0
 fi
 if [ "$1" = "--json" ]; then
     read_state || exit 3
-    echo
+    printf '%s\n' "$STATE"
     exit 0
 fi
 

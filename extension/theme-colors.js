@@ -190,6 +190,11 @@
     return { bg, text };
   }
 
+  // Firefox draws the titles of inactive tabs faded: about 60% strength,
+  // measured in Firefox 162 screenshots. What counts is the faded colour.
+  const INACTIVE_TAB_OPACITY = 0.6;
+  const faded = (text, bg) => text.map((v, i) => Math.round(v * INACTIVE_TAB_OPACITY + bg[i] * (1 - INACTIVE_TAB_OPACITY)));
+
   // Firefox draws no shadow under the selected tab, so it has to stand out
   // from the strip by lightness. If it does not, lift it toward white.
   const MIN_TAB_SEPARATION = 1.25;
@@ -238,6 +243,9 @@
     out.notify = ["off", "critical", "thresholds"].includes(out.notify) ? out.notify : "off";
     return out;
   }
+
+  // The Address bar style draws no tab-strip gauge, whatever the setting says.
+  const gaugeShown = (settings) => settings.gauge && settings.style !== "tank";
 
   // "charging" | "ac" (plugged in, full or held) | "battery"
   function powerKind(state) {
@@ -288,7 +296,7 @@
     const palette = PALETTES[settings.palette];
     const kind = powerKind(state);
     if (state.charged) return interpolateStops(palette.battery, 100);
-    if (kind === "charging" && state.percentage >= 30) return palette.charging.slice();
+    if (kind === "charging" && state.percentage >= CHARGING_BLUE_FROM) return palette.charging.slice();
     // Plugged in but not charging, or charging from low, shows the actual
     // level colour: held 80% is calm, 5% on a charger is still red.
     return interpolateStops(palette.battery, state.percentage);
@@ -324,6 +332,7 @@
     return { status, time };
   }
 
+  const CHARGING_BLUE_FROM = 30; // below this, charging still shows the level's colour
   const THEME_STEP = 2; // repaint the theme at most every N percentage points
 
   // -------------------------------------------------------------------------
@@ -379,7 +388,7 @@
   // out at least 3:1 against every strip tint they can sit on, every level,
   // palette and intensity (test/gauge-contrast.test.js).
   function railColour(level, dark, palette, charging) {
-    if (charging && level >= 30) return dark ? "#4da3ff" : "#0052c1";
+    if (charging && level >= CHARGING_BLUE_FROM) return dark ? "#4da3ff" : "#0052c1";
     const band = level > 50 ? 0 : level > 20 ? 1 : level > 10 ? 2 : 3;
     const classic = dark
       ? ["#2fd673", "#ffb02e", "#ff7a29", "#ff4545"]
@@ -453,16 +462,18 @@
     return PULSE_AT.some((t) => before > t && after <= t);
   }
 
-  // Two states with the same key paint the same theme.
+  // Two states with the same key paint the same theme. The level is always
+  // part of it, plugged in or not: a held or slowly charging battery shows
+  // its level's colour, and charging turns blue at CHARGING_BLUE_FROM, which
+  // falls inside a 2% step and so gets a mark of its own.
   function themeKey(state, rawSettings) {
     const settings = normalizeSettings(rawSettings);
     const kind = powerKind(state);
-    // While plugged in the level does not affect the colours, only the gauge.
-    const level = kind === "battery" || settings.gauge ? quantize(state.percentage) : "-";
+    const blue = kind === "charging" && state.percentage >= CHARGING_BLUE_FROM;
     const urgencyBucket = Math.round(urgency(state, settings) * 20);
     return [
-      settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind, level,
-      settings.gauge ? "g" : "n", settings.style, urgencyBucket,
+      settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind + (blue ? "+" : ""),
+      quantize(state.percentage), gaugeShown(settings) ? "g" : "n", settings.style, urgencyBucket,
     ].join(":");
   }
 
@@ -490,10 +501,11 @@
     // Capped so the strip never becomes a mid-tone that no text can sit on.
     let tFrame, tToolbar, tTab, tNtp, tSidebar;
     if (tank) {
-      // Address-bar battery: chrome stays neutral, the field is the vessel.
-      // Theme API cannot draw a proportional fill inside the field, so the
-      // field tint depth scales with level, border carries band colour at
-      // full strength, and the badge gives the exact number.
+      // Address-bar battery: chrome stays neutral until the battery is low.
+      // The Theme API cannot draw a proportional fill inside the field, so
+      // the field carries the state colour (its tint is below, at
+      // fieldSurface), the border has that colour at full strength, and the
+      // badge gives the exact number.
       tFrame = Math.min(0.5, 0.3 * Math.pow(u, 1.5) * k);
       tToolbar = clamp01(0.16 * Math.pow(u, 1.5) * k);
       tTab = clamp01(0.1 + 0.8 * Math.pow(u, 1.3));
@@ -515,7 +527,7 @@
       tSidebar = clamp01((0.1 + 0.1 * u) * k);
     }
     const gaugeMinTint = alert ? 0.02 : GAUGE_MIN_TINT;
-    const gaugeOn = settings.gauge && !tank;
+    const gaugeOn = gaugeShown(settings);
     if (gaugeOn) tFrame = Math.max(tFrame, Math.min(0.5, gaugeMinTint * k));
     if (pulse) {
       tFrame = Math.min(0.75, tFrame + 0.25);
@@ -541,12 +553,13 @@
     const ntpCard = mix(dark ? B.frame : B.field, accent, tNtp * 0.6);
 
     // Inactive-tab text has to be readable on both the focused and the
-    // unfocused strip: take the first candidate that clears both, else the
-    // one with the best worst-case.
+    // unfocused strip, as Firefox draws it (faded): take the first candidate
+    // that clears both, else the one with the best worst-case. Where the
+    // strip is a mid-tone, faded text cannot reach 4.5:1 in any colour.
     const stripBackdrops = gaugeOn
       ? [frame, frameInactive, B.frame, mix(B.frame, B.dim, 0.35)]
       : [frame, frameInactive];
-    const worstOnStrip = (c) => Math.min(...stripBackdrops.map((b) => contrast(c, b)));
+    const worstOnStrip = (c) => Math.min(...stripBackdrops.map((b) => contrast(faded(c, b), b)));
     const stripCandidates = [B.muted, B.text, INK_DARK, INK_LIGHT];
     const tabBackgroundText =
       stripCandidates.find((c) => worstOnStrip(c) >= MIN_CONTRAST) ||
@@ -562,8 +575,13 @@
       iconCandidates.find((c) => worstForIcons(c) >= MIN_ICON_CONTRAST) ||
       iconCandidates.reduce((best, c) => (worstForIcons(c) > worstForIcons(best) ? c : best));
 
+    // The field's tint grows with urgency, not with the level: the toolbar
+    // around it warms as the battery drains, so a tint that shrank with the
+    // level would make the field vanish exactly when it matters. "Subtle"
+    // weakens it less than the rest, because the field is this style's gauge.
+    const fieldK = k < 1 ? Math.sqrt(k) : k;
     const fieldSurface = tank
-      ? readableSurface(mix(B.field, accent, clamp01((0.22 + 0.34 * (state.percentage / 100)) * k)), B.text)
+      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * fieldK)), B.text)
       : { bg: B.field, text: B.text };
     const raw = {
       frame,
@@ -620,7 +638,12 @@
       theme.properties.additional_backgrounds_tiling = ["no-repeat"];
     }
 
-    return { theme, raw, dark, accent, gauge };
+    // The extension's own popup: neutral surfaces, whatever the style and tint
+    // strength. It must not borrow the tinted address field or the tab text
+    // colour, which are chosen for other backgrounds.
+    const panel = { bg: B.toolbar, text: B.text, muted: B.muted, line: B.line, field: B.field };
+
+    return { theme, raw, dark, accent, gauge, panel };
   }
 
   // ---------------------------------------------------------------------------
@@ -628,7 +651,7 @@
   // ---------------------------------------------------------------------------
   // One step of the notification state machine, as a pure function so it can
   // be tested. `notified` remembers when each band last fired ({ low,
-  // critical, snoozeUntil } as timestamps). Returns the band to notify about
+  // critical, snoozeUntil } as timestamps, and the level at the last one). Returns the band to notify about
   // now ("low" | "critical" | null) and the record to keep.
   //
   //   critical  10% or less, or 30 minutes or less left. Repeats every 15
@@ -638,7 +661,10 @@
   // A band is only re-armed once the battery is clearly out of it (above 15% /
   // 25% and more than 45 / 75 minutes left), so a reading that wobbles on a
   // boundary, or a high level with little time left, does not fire again on
-  // every message. Plugging in clears everything, snooze included.
+  // every message. Without an estimate (the Linux helper sends none for its
+  // first half minute) only a level that has risen since the warning counts as
+  // clear: the battery was charged while the computer slept. Plugging in clears
+  // everything, snooze included.
   const NOTIFY_REPEAT_MS = 15 * 60 * 1000;
   const NOTIFY_SNOOZE_MS = 30 * 60 * 1000;
 
@@ -647,7 +673,8 @@
     if (state.on_ac || state.charging || state.charged) return { band: null, notified: {} };
     if (mode !== "critical" && mode !== "thresholds") return { band: null, notified: rec };
     const mins = Number.isInteger(state.minutes_remaining) ? state.minutes_remaining : null;
-    const clearOf = (pct, minutes) => state.percentage > pct && (mins === null || mins > minutes);
+    const risen = typeof rec.level !== "number" || state.percentage > rec.level + 5;
+    const clearOf = (pct, minutes) => state.percentage > pct && (mins === null ? risen : mins > minutes);
     if (clearOf(25, 75)) delete rec.low;
     if (clearOf(15, 45)) delete rec.critical;
     const criticalDue = state.percentage <= 10 || (mins !== null && mins <= 30);
@@ -660,6 +687,7 @@
     } else if (lowDue && !has("low")) band = "low";
     if (band) {
       rec[band] = now;
+      rec.level = state.percentage;
       if (band === "critical" && !has("low")) rec.low = now; // no "low" after a critical
     }
     return { band, notified: rec };
@@ -751,6 +779,7 @@
     themeKey,
     buildTheme,
     contrast,
+    faded,
     mix,
     rgbToOklab,
     oklchToRgb,

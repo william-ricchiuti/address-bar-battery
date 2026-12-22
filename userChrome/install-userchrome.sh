@@ -24,14 +24,17 @@ elif [ "$(uname -s)" = Darwin ]; then
     FIREFOX_DIR="$HOME/Library/Application Support/Firefox"
 else
     # Regular packages first, then Snap and Flatpak, which keep their own copy.
+    # Since Firefox 147 new profiles go under ~/.config, unless ~/.mozilla/firefox
+    # was already there.
     FIREFOX_DIR="$HOME/.mozilla/firefox"
-    for d in "$HOME/.mozilla/firefox" "$HOME/snap/firefox/common/.mozilla/firefox" \
+    for d in "$HOME/.mozilla/firefox" "${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/firefox" "$HOME/snap/firefox/common/.mozilla/firefox" \
         "$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox"; do
         if [ -f "$d/profiles.ini" ]; then FIREFOX_DIR="$d"; break; fi
     done
 fi
 INI="$FIREFOX_DIR/profiles.ini"
-IMPORT_LINE='@import "battery-theme.css"; /* Battery Theme */'
+OLD_MARK='Battery Theme — userChrome.css' # first line of the stylesheet the old installer wrote
+IMPORT_LINE='@import "battery-theme.css"; /* Address Bar Battery */'
 
 action=install
 profile=""
@@ -162,7 +165,12 @@ USER_CHROME="$CHROME_DIR/userChrome.css"
 OURS="$CHROME_DIR/battery-theme.css"
 
 if [ "$action" = uninstall ]; then
-    if [ -f "$USER_CHROME" ] && grep -qF 'battery-theme.css' "$USER_CHROME"; then
+    if [ -f "$USER_CHROME" ] && grep -qF "$OLD_MARK" "$USER_CHROME"; then
+        # The old installer copied its whole stylesheet here.
+        backup_user_chrome
+        rm -f "$USER_CHROME"
+        echo "Removed $USER_CHROME"
+    elif [ -f "$USER_CHROME" ] && grep -qF 'battery-theme.css' "$USER_CHROME"; then
         backup_user_chrome
         grep -vF 'battery-theme.css' "$USER_CHROME" > "$USER_CHROME.tmp" || true
         mv "$USER_CHROME.tmp" "$USER_CHROME"
@@ -180,7 +188,7 @@ cp "$SCRIPT_DIR/battery-theme.css" "$OURS"
 
 if [ ! -f "$USER_CHROME" ]; then
     printf '%s\n' "$IMPORT_LINE" > "$USER_CHROME"
-elif grep -qF 'Battery Theme — userChrome.css' "$USER_CHROME"; then
+elif grep -qF "$OLD_MARK" "$USER_CHROME"; then
     # Left behind by the old installer, which copied its whole stylesheet here.
     backup_user_chrome
     printf '%s\n' "$IMPORT_LINE" > "$USER_CHROME"
@@ -203,6 +211,17 @@ printf '%s\n' "$targets" | while IFS= read -r p; do
         exit 1
     fi
 done
+if [ "$action" = uninstall ]; then
+    found_ours="$(printf '%s\n' "$targets" | while IFS= read -r p; do
+        if [ -f "$p/chrome/battery-theme.css" ] || grep -qsF -e 'battery-theme.css' -e "$OLD_MARK" "$p/chrome/userChrome.css"; then echo yes; fi
+    done)"
+    if [ -z "$found_ours" ]; then
+        echo "No tab outlines found in:"
+        printf '%s\n' "$targets" | sed 's/^/  /'
+        echo "If they are in another profile, name it: --uninstall --profile <dir>  (about:support -> Profile Folder)"
+        exit 0
+    fi
+fi
 printf '%s\n' "$targets" | while IFS= read -r p; do
     do_profile "$p"
 done

@@ -17,7 +17,7 @@ Your address bar tints with your battery's charge, and the toolbar button shows 
 Address Bar Battery puts your laptop's charge where you already look: the address bar.
 
 - **The address bar is the battery.** The rest of Firefox stays neutral; the address field tints with your charge, green through amber to red, and the toolbar button shows the exact percentage.
-- **Unmistakable when low, even plugged in.** Below 20% the colour spreads to the active tab and toolbar. A nearly empty battery on a weak charger still looks urgent; blue means charging, from 30% up.
+- **Unmistakable when low, even plugged in.** From about 30% down the colour spreads to the active tab and toolbar. A nearly empty battery on a weak charger still looks urgent; blue means charging, from 30% up.
 - **Gauge or Alert only, if you prefer.** Gauge fills the tab strip to your level. Alert only stays neutral until the battery is low. Existing users keep the style they had.
 - **Full-screen warnings, if you want them.** Optional notifications at 10% (or 30 minutes left), or at 20% and 10%. Firefox asks for the notification permission only when you turn them on.
 - **Polite about your theme.** Choose another theme and Address Bar Battery pauses itself instead of fighting it; one click resumes. (When it pauses or is disabled, Firefox shows its default look; if you use a colour theme, choose it again in Add-ons and Themes.)
@@ -68,7 +68,7 @@ Not required: the manifest declares `data_collection_permissions: none`. If the 
 
 ## Screenshots
 
-Use **`docs/screenshots/2.0/`** (2560x1600, the 2.0 look). Taken with `node tools/shoot.js docs/screenshots/2.0 store-1-healthy-dark …` from a real Firefox 162 driven by a simulated battery: the browser chrome is exactly what 2.0 draws. The page is a plain local article served as `example.org`, and the tab titles are generic, so no other product appears. There are no window buttons, because the capture is headless. The popup cannot be captured headless: take it by hand (click the battery button, capture the window) if you want it.
+Use **`docs/screenshots/2.0/`** (2560x1600, the 2.0.0 look). Taken with `node tools/shoot.js docs/screenshots/2.0 store-1-healthy-dark …` from a real Firefox 162 driven by a simulated battery: the browser chrome is exactly what 2.0.0 draws. The page is a plain local article served as `example.org`, and the tab titles are generic, so no other product appears. There are no window buttons, because the capture is headless. The popup cannot be captured headless: take it by hand (click the battery button, capture the window) if you want it.
 
 | File | Caption |
 | --- | --- |
@@ -80,7 +80,7 @@ Use **`docs/screenshots/2.0/`** (2560x1600, the 2.0 look). Taken with `node tool
 | `7-vertical-dark.png` | With vertical tabs. |
 | `8-gauge-dark.png` | Prefer it loud? The Gauge style fills the tab strip to your level. |
 
-`docs/screenshots/1.9/` and `docs/screenshots/` hold the older 1.9 and 1.8 looks; do not use them for 2.0.
+**Take these again before the next release.** They show the 2.0.0 colours. Since then the address field is calmer when the battery is full and stronger when it is low.
 
 ## Notes to reviewer
 

@@ -83,9 +83,10 @@ test("desktop with no battery", () => {
   assert.deepStrictEqual([s.has_battery, s.percentage, s.on_ac], [false, null, true]);
 });
 
-test("streams a framed message at start and on a power event, then exits when stdin closes", async () => {
+test("streams a framed message at start and on a power event, then exits when stdin closes", async (t) => {
   const dir = fakeDir(line("55%; discharging; 2:00 remaining present: true"));
   const child = spawn("/bin/bash", [HOST], { env: env(dir, { BATTERY_THEME_HEARTBEAT: "30" }) });
+  endAfter(t, child);
   const chunks = [];
   child.stdout.on("data", (c) => chunks.push(c));
   const messages = () => decode(Buffer.concat(chunks));
@@ -143,8 +144,14 @@ test("unreadable pmset output is unknown, never 'no battery'; 0% and 100% are fi
 // Unreadable at start or mid-stream, and the heartbeat
 // ---------------------------------------------------------------------------
 
-function stream(dir, extraEnv) {
+// Ends the helper when the test ends, pass or fail: a helper left running keeps
+// the whole test run from finishing. Closing stdin is how Firefox ends it;
+// killing only its main process would leave its background loop behind.
+const endAfter = (t, child) => t.after(() => child.stdin.end());
+
+function stream(t, dir, extraEnv) {
   const child = spawn("/bin/bash", [HOST], { env: env(dir, extraEnv) });
+  endAfter(t, child);
   const chunks = [];
   child.stdout.on("data", (c) => chunks.push(c));
   const exited = new Promise((r) => child.on("exit", (code) => r(code)));
@@ -153,16 +160,16 @@ function stream(dir, extraEnv) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (p, ms) => Promise.race([p, wait(ms).then(() => "timeout")]);
 
-test("a helper that cannot read pmset at start sends nothing and exits", async () => {
-  const s = stream(fakeDir("pmset: command failed\n"), {});
+test("a helper that cannot read pmset at start sends nothing and exits", async (t) => {
+  const s = stream(t, fakeDir("pmset: command failed\n"), {});
   const code = await within(s.exited, 8000);
   assert.strictEqual(code, 1, "exits with an error after a few tries");
   assert.deepStrictEqual(s.messages(), [], "never claims there is no battery");
 });
 
-test("unreadable for a while mid-stream: the last reading stands, then the helper exits", async () => {
+test("unreadable for a while mid-stream: the last reading stands, then the helper exits", async (t) => {
   const dir = fakeDir(line("55%; discharging; 2:00 remaining present: true"));
-  const s = stream(dir, { BATTERY_THEME_HEARTBEAT: "1" });
+  const s = stream(t, dir, { BATTERY_THEME_HEARTBEAT: "1" });
   await wait(1500);
   assert.ok(s.messages().length >= 1);
   fs.writeFileSync(path.join(dir, "batt.next"), "pmset: command failed\n");
@@ -171,8 +178,8 @@ test("unreadable for a while mid-stream: the last reading stands, then the helpe
   assert.ok(s.messages().every((m) => m.has_battery === true && m.percentage === 55), "no 'no battery' message was ever sent");
 });
 
-test("an unchanged state is re-sent on the heartbeat, with hb", async () => {
-  const s = stream(fakeDir(line("55%; discharging; 2:00 remaining present: true")), { BATTERY_THEME_HEARTBEAT: "2" });
+test("an unchanged state is re-sent on the heartbeat, with hb", async (t) => {
+  const s = stream(t, fakeDir(line("55%; discharging; 2:00 remaining present: true")), { BATTERY_THEME_HEARTBEAT: "2" });
   await wait(5500);
   s.child.stdin.end();
   const m = s.messages();
