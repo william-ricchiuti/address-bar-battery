@@ -313,19 +313,24 @@ async function maybeNotify(previous, state) {
   keepNotified(next);
 }
 
-if (browser.notifications) {
-  const snooze = (id) => {
-    if (id !== "battery-gauge-low") return;
+// Clicking a warning snoozes it. Firefox cannot tell user dismissal from
+// system auto-close in onClosed, so only a click counts: auto-close must not
+// suppress critical repeats.
+async function onNotificationClicked(id) {
+  if (id === "battery-gauge-low") {
     notified = Colors.snoozeNotified(notified, Date.now());
     browser.storage.session.set({ notified }).catch(() => {});
-  };
-  if (browser.notifications.onClicked) browser.notifications.onClicked.addListener(async (id) => {
-    snooze(id);
-    try { if (browser.action.openPopup) await browser.action.openPopup(); } catch (err) {}
-  });
-  // Firefox cannot tell user dismissal from system auto-close in onClosed,
-  // so only a click snoozes. Auto-close must not suppress critical repeats.
+  }
+  try { if (browser.action.openPopup) await browser.action.openPopup(); } catch (err) {}
 }
+// browser.notifications exists only once the optional permission is granted,
+// which can happen while this page is running. Registering the same function
+// again is harmless.
+function listenForNotificationClicks() {
+  if (browser.notifications) browser.notifications.onClicked.addListener(onNotificationClicked);
+}
+listenForNotificationClicks();
+browser.permissions.onAdded.addListener(listenForNotificationClicks);
 
 function render(view) {
   const previous = lastView;

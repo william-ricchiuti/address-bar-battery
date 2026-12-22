@@ -16,6 +16,7 @@ const Help = globalThis.BatteryHelp;
 let platform = "default";
 let retryFailed = false; // the last "Try again" did not find the helper
 let retryTimer = null;
+let notifyRefused = false; // the user just said no to the notifications permission
 let pausedBy = null; // "theme" when the extension paused itself for another theme
 
 // Paint the popup with the model's neutral surfaces and the state colour.
@@ -118,17 +119,24 @@ function saveSettings() {
 }
 
 form.addEventListener("change", async (event) => {
+  notifyRefused = false;
   if (event.target.name === "notify" && form.elements.notify.value !== "off") {
-    let granted = false;
-    try {
-      granted = await browser.permissions.request({ permissions: ["notifications"] });
-    } catch (err) {}
-    if (!granted) {
+    // Ask first (Firefox wants the request straight from the click), but save
+    // the choice without waiting for the answer: a new reading redraws the
+    // controls meanwhile, and the popup may be closed by the question. Without
+    // the permission a saved choice does nothing.
+    const ask = async () => browser.permissions.request({ permissions: ["notifications"] });
+    const answer = ask().catch(() => false);
+    saveSettings();
+    if (!(await answer)) {
+      notifyRefused = true;
       form.elements.notify.value = "off";
-      $("notifyHint").textContent = "Notifications need permission. Theme and flash still work.";
+      saveSettings();
     }
+    refreshNotifyPermission();
+  } else {
+    saveSettings();
   }
-  saveSettings();
   browser.runtime.sendMessage({ type: "wake" }).catch(() => {});
 });
 $("intensity").addEventListener("input", saveSettings);
@@ -150,13 +158,16 @@ $("retry").addEventListener("click", () => {
   }, 2500);
 });
 
+const NOTIFY_HINT = $("notifyHint").textContent;
 async function refreshNotifyPermission() {
   let granted = false;
   try { granted = await browser.permissions.contains({ permissions: ["notifications"] }); } catch (err) {}
   $("testNotification").hidden = !granted;
-  if (settings.notify !== "off" && !granted) {
-    $("notifyHint").textContent = "Notifications need permission. Choose Critical or 20% + 10% to grant it.";
-  }
+  $("notifyHint").textContent = notifyRefused
+    ? "Notifications need permission. Theme and flash still work."
+    : settings.notify !== "off" && !granted
+      ? "Notifications need permission. Choose Critical or 20% + 10% to grant it."
+      : NOTIFY_HINT;
 }
 $("testNotification").addEventListener("click", async () => {
   try {

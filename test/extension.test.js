@@ -73,3 +73,44 @@ test("opening the popup never restarts a helper", async () => {
   await ff.open("popup");
   assert.strictEqual(ff.ports.length, 1);
 });
+
+test("choosing notifications: the choice survives a reading that arrives during the question, and a no turns it off", async () => {
+  const during = async (ff) => { ff.ports[0].say(reading(41)); await ff.settle(); };
+  const yes = await running(reading(42), { onRequest: async (ff) => { await during(ff); return true; } });
+  let popup = await yes.open("popup");
+  const hint = popup.$("notifyHint").textContent;
+  await popup.change("notify", "critical");
+  assert.strictEqual(yes.storage.local.settings.notify, "critical", "saved as chosen");
+  assert.strictEqual(popup.form.notify.value, "critical");
+  assert.strictEqual(popup.$("notifyHint").textContent, hint, "no complaint left behind");
+
+  const no = await running(reading(42), { onRequest: async (ff) => { await during(ff); return false; } });
+  popup = await no.open("popup");
+  await popup.change("notify", "critical");
+  assert.strictEqual(no.storage.local.settings.notify, "off");
+  assert.match(popup.$("notifyHint").textContent, /need permission/);
+
+  // Firefox closes the popup when the question opens: the choice is already saved.
+  let saved;
+  const closed = await running(reading(42), { onRequest: async (ff) => { await ff.settle(); saved = ff.storage.local.settings.notify; return true; } });
+  await (await closed.open("popup")).change("notify", "thresholds");
+  assert.strictEqual(saved, "thresholds", "saved before the question is answered");
+});
+
+test("a low battery shows a warning, and clicking it snoozes even right after the permission was first granted", async () => {
+  const ff = await running(reading(42), { local: { notify: "critical" } });
+  ff.grant(); // granted while the background page is running
+  ff.ports[0].say(reading(9, { minutes_remaining: 20 }));
+  await ff.settle();
+  assert.strictEqual(ff.shown.length, 1, "shown once");
+  assert.match(ff.shown[0].title, /Battery 9%/);
+  assert.match(ff.shown[0].message, /20m left.*Plug in now/);
+  ff.clickNotification("battery-gauge-low");
+  const keepSaying = async (minutes) => { // the helper's heartbeat, with an estimate that moves
+    for (let i = 0; i < minutes; i++) { ff.ports[0].say(reading(9, { minutes_remaining: 20 - (i % 2) })); await ff.advance(60000); }
+  };
+  await keepSaying(28);
+  assert.strictEqual(ff.shown.length, 1, "quiet for half an hour after a click");
+  await keepSaying(5);
+  assert.strictEqual(ff.shown.length, 2, "then it warns again");
+});
