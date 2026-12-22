@@ -490,10 +490,11 @@
     // Capped so the strip never becomes a mid-tone that no text can sit on.
     let tFrame, tToolbar, tTab, tNtp, tSidebar;
     if (tank) {
-      // Address-bar battery: chrome stays neutral, the field is the vessel.
-      // Theme API cannot draw a proportional fill inside the field, so the
-      // field tint depth scales with level, border carries band colour at
-      // full strength, and the badge gives the exact number.
+      // Address-bar battery: chrome stays neutral until the battery is low.
+      // The Theme API cannot draw a proportional fill inside the field, so
+      // the field carries the state colour (its tint is below, at
+      // fieldSurface), the border has that colour at full strength, and the
+      // badge gives the exact number.
       tFrame = Math.min(0.5, 0.3 * Math.pow(u, 1.5) * k);
       tToolbar = clamp01(0.16 * Math.pow(u, 1.5) * k);
       tTab = clamp01(0.1 + 0.8 * Math.pow(u, 1.3));
@@ -562,8 +563,11 @@
       iconCandidates.find((c) => worstForIcons(c) >= MIN_ICON_CONTRAST) ||
       iconCandidates.reduce((best, c) => (worstForIcons(c) > worstForIcons(best) ? c : best));
 
+    // The field's tint grows with urgency, not with the level: the toolbar
+    // around it warms as the battery drains, so a tint that shrank with the
+    // level would make the field vanish exactly when it matters.
     const fieldSurface = tank
-      ? readableSurface(mix(B.field, accent, clamp01((0.22 + 0.34 * (state.percentage / 100)) * k)), B.text)
+      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * k)), B.text)
       : { bg: B.field, text: B.text };
     const raw = {
       frame,

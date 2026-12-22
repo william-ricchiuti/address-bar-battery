@@ -339,6 +339,22 @@ test("the style lineup is Address bar, Gauge and Alert only", () => {
   }
 });
 
+test("Address bar style: the address field stands out at every level, and most when the battery is low", () => {
+  for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false]) for (const intensity of [1, 1.5]) {
+    const apart = (p, kind) => {
+      const { raw } = C.buildTheme(state(p, kind, dark), { style: "tank", palette, intensity });
+      return distance(raw.toolbar_field, raw.toolbar);
+    };
+    const label = `${palette}/${dark ? "dark" : "light"}/x${intensity}`;
+    for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      assert.ok(apart(p, kind) >= 0.08, `${label}: field fades into the toolbar at ${p}% ${kind} (${apart(p, kind).toFixed(3)})`);
+    }
+    for (let p = 0; p <= 20; p++) {
+      assert.ok(apart(p, "battery") > apart(82, "battery"), `${label}: field is fainter at ${p}% than at 82%`);
+    }
+  }
+});
+
 test("low battery stays urgent on AC and while charging", () => {
   assert.ok(C.urgency(state(5, "ac"), { style: "tank" }) > 0.7);
   assert.ok(C.urgency(state(5, "charging"), { style: "tank" }) > 0.7);
