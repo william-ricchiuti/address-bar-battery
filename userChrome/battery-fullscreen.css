@@ -6,15 +6,16 @@
  * fullscreenNavToolboxHidden is absent and this file does nothing. That is
  * the main MacBook case: the battery theme is already on screen.
  *
- * When Hide Toolbars/autohide collapses chrome, keep only the top 6px of
- * the toolbox visible: the generated meter line. Hover or keyboard focus
+ * When Hide Toolbars/autohide collapses chrome, keep only the top 8px of
+ * the toolbox visible: the generated meter line (Gauge and
+ * Alert only styles; Address bar draws none). Hover or keyboard focus
  * reveals the full toolbox. DOM/video full screen is excluded; notifications
  * carry the alert there instead of resurrecting browser chrome over video.
  */
 :root[fullscreenNavToolboxHidden]:not([inDOMFullscreen]) #navigator-toolbox {
-  height: 6px !important;
-  min-height: 6px !important;
-  max-height: 6px !important;
+  height: 8px !important;
+  min-height: 8px !important;
+  max-height: 8px !important;
   overflow: hidden !important;
   margin-top: 0 !important;
   visibility: visible !important;

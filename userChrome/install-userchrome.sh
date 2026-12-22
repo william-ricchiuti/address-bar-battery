@@ -24,14 +24,16 @@ elif [ "$(uname -s)" = Darwin ]; then
     FIREFOX_DIR="$HOME/Library/Application Support/Firefox"
 else
     # Regular packages first, then Snap and Flatpak, which keep their own copy.
+    # Since Firefox 147 new profiles go under ~/.config, unless ~/.mozilla/firefox
+    # was already there.
     FIREFOX_DIR="$HOME/.mozilla/firefox"
-    for d in "$HOME/.mozilla/firefox" "$HOME/snap/firefox/common/.mozilla/firefox" \
+    for d in "$HOME/.mozilla/firefox" "${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/firefox" "$HOME/snap/firefox/common/.mozilla/firefox" \
         "$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox"; do
         if [ -f "$d/profiles.ini" ]; then FIREFOX_DIR="$d"; break; fi
     done
 fi
 INI="$FIREFOX_DIR/profiles.ini"
-IMPORT_LINE='@import "battery-theme.css"; /* Battery Theme */'
+IMPORT_LINE='@import "battery-theme.css"; /* Address Bar Battery */'
 
 action=install
 profile=""

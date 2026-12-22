@@ -11,7 +11,7 @@ const { withBlock } = require("../tools/pin-installer.js");
 
 const ROOT = path.join(__dirname, "..");
 const USERCHROME = path.join(ROOT, "userChrome", "install-userchrome.sh");
-const IMPORT = '@import "battery-theme.css"; /* Battery Theme */';
+const IMPORT = '@import "battery-theme.css"; /* Address Bar Battery */';
 
 // profiles: [{ dir, isDefault, inUse }] -> fake HOME with a profiles.ini.
 // inUse gives the profile an [Install...] section, which is how Firefox
@@ -138,6 +138,20 @@ test("a profile path with spaces, an absolute path (IsRelative=0) and Windows li
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(path.join(odd, "chrome", "battery-theme.css")));
   assert.strictEqual(run(USERCHROME, h.home, ["--profile"]).status, 2, "--profile without a folder is a usage error");
+});
+
+test("Linux: a profile in the new ~/.config location is found, before an old Snap one", { skip: process.platform === "darwin" && "Linux paths" }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bt-home-"));
+  const profile = (dir) => {
+    fs.mkdirSync(path.join(home, dir, "abc.default-release"), { recursive: true });
+    fs.writeFileSync(path.join(home, dir, "profiles.ini"), "[Profile0]\nName=x\nIsRelative=1\nPath=abc.default-release\nDefault=1\n");
+    return path.join(home, dir, "abc.default-release", "chrome", "battery-theme.css");
+  };
+  const current = profile(".config/mozilla/firefox"), snap = profile("snap/firefox/common/.mozilla/firefox");
+  const r = spawnSync("/bin/bash", [USERCHROME], { env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(current));
+  assert.ok(!fs.existsSync(snap));
 });
 
 test("no profiles: fails with guidance and writes nothing", () => {

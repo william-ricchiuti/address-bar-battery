@@ -28,7 +28,7 @@ Which profile: the one your installed Firefox starts with (the `[Install…]` en
 
 Options: `--list` shows the profiles it found, `--all` installs into the profile of every installed Firefox, `--profile <dir>` picks one (`about:support` → Profile Folder shows the one in use), `--uninstall` removes the import line and the stylesheet (with `--all` or `--profile` as for installing).
 
-On Linux it looks in `~/.mozilla/firefox`, then the Snap and Flatpak locations. The Linux paths are covered by tests against made-up profile folders only.
+On Linux it looks in `~/.mozilla/firefox`, then `~/.config/mozilla/firefox` (where Firefox 147 and later keep new profiles), then the Snap and Flatpak locations. The Linux paths are covered by tests against made-up profile folders only.
 
 ## Manual install
 
@@ -40,4 +40,4 @@ The selectors were checked against Firefox 160's own `tabs.css`. How the outline
 
 ## Full-screen meter experiment
 
-`battery-fullscreen.css` is separate from the tab-outline stylesheet. It only acts when Firefox has collapsed the nav toolbox (`fullscreenNavToolboxHidden`) and excludes DOM/video full screen. On macOS native full screen with default settings, the toolbox stays visible and the file does nothing. When autohide collapses chrome, it keeps only the top 6px meter line visible; hover or keyboard focus reveals the full toolbox. This is manual-install only and must be verified on a real MacBook, with Hide Toolbars on/off, vertical tabs, and light/dark, before any installer support is added.
+`battery-fullscreen.css` is separate from the tab-outline stylesheet. It only acts when Firefox has collapsed the nav toolbox (`fullscreenNavToolboxHidden`) and excludes DOM/video full screen. On macOS native full screen with default settings, the toolbox stays visible and the file does nothing. When autohide collapses chrome, it keeps only the top 8px meter line visible (the Gauge and Alert only styles draw one; Address bar does not); hover or keyboard focus reveals the full toolbox. This is manual-install only and must be verified on a real MacBook, with Hide Toolbars on/off, vertical tabs, and light/dark, before any installer support is added.
