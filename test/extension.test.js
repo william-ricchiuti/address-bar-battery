@@ -114,3 +114,29 @@ test("a low battery shows a warning, and clicking it snoozes even right after th
   await keepSaying(5);
   assert.strictEqual(ff.shown.length, 2, "then it warns again");
 });
+
+test("setup page: after 'Keep my current theme' it says the theme is unchanged, and it is", async () => {
+  for (const keep of [true, false]) {
+    const ff = fakeFirefox();
+    await ff.startBackground("install");
+    assert.deepStrictEqual(ff.tabs, ["moz-extension://fake/setup.html"], "a new user without the helper gets the setup page");
+    const setup = await ff.open("setup");
+    if (keep) await setup.click("keepTheme");
+    ff.helper = (port) => port.say(reading(82));
+    await setup.click("check");
+    await ff.advance(3000);
+    assert.strictEqual(setup.$("done").hidden, false);
+    assert.match(setup.$("doneText").textContent, keep ? /reports 82%\. Your theme is unchanged/ : /reports 82%\. Firefox will now follow/);
+    assert.strictEqual(ff.paints.length > 0, !keep);
+    assert.strictEqual(ff.storage.local.settings.style, "tank", "the fresh-install style is kept either way");
+  }
+});
+
+test("setup page: says what the install command really does on this system", async () => {
+  const text = async (os) => (await fakeFirefox({ os }).open("setup")).$("does").textContent;
+  assert.match(await text("mac"), /downloads three small scripts/);
+  assert.match(await text("linux"), /checksum/);
+  const win = await text("win");
+  assert.doesNotMatch(win, /download|checksum/, "install.bat copies files, it downloads nothing");
+  assert.match(win, /copies three files.*registry entry/);
+});
