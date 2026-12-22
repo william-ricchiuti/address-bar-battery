@@ -190,6 +190,11 @@
     return { bg, text };
   }
 
+  // Firefox draws the titles of inactive tabs faded: about 60% strength,
+  // measured in Firefox 162 screenshots. What counts is the faded colour.
+  const INACTIVE_TAB_OPACITY = 0.6;
+  const faded = (text, bg) => text.map((v, i) => Math.round(v * INACTIVE_TAB_OPACITY + bg[i] * (1 - INACTIVE_TAB_OPACITY)));
+
   // Firefox draws no shadow under the selected tab, so it has to stand out
   // from the strip by lightness. If it does not, lift it toward white.
   const MIN_TAB_SEPARATION = 1.25;
@@ -548,12 +553,13 @@
     const ntpCard = mix(dark ? B.frame : B.field, accent, tNtp * 0.6);
 
     // Inactive-tab text has to be readable on both the focused and the
-    // unfocused strip: take the first candidate that clears both, else the
-    // one with the best worst-case.
+    // unfocused strip, as Firefox draws it (faded): take the first candidate
+    // that clears both, else the one with the best worst-case. Where the
+    // strip is a mid-tone, faded text cannot reach 4.5:1 in any colour.
     const stripBackdrops = gaugeOn
       ? [frame, frameInactive, B.frame, mix(B.frame, B.dim, 0.35)]
       : [frame, frameInactive];
-    const worstOnStrip = (c) => Math.min(...stripBackdrops.map((b) => contrast(c, b)));
+    const worstOnStrip = (c) => Math.min(...stripBackdrops.map((b) => contrast(faded(c, b), b)));
     const stripCandidates = [B.muted, B.text, INK_DARK, INK_LIGHT];
     const tabBackgroundText =
       stripCandidates.find((c) => worstOnStrip(c) >= MIN_CONTRAST) ||
@@ -766,6 +772,7 @@
     themeKey,
     buildTheme,
     contrast,
+    faded,
     mix,
     rgbToOklab,
     oklchToRgb,

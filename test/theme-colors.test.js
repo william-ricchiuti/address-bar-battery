@@ -37,24 +37,34 @@ const distance = (x, y) => {
 
 test("every text colour meets WCAG AA on its surface, in every state", () => {
   let worst = { ratio: Infinity };
-  for (const palette of Object.keys(C.PALETTES)) {
-    for (const intensity of [0.5, 1, 1.5, 2]) {
-      for (const dark of [true, false]) {
-        for (const kind of ["battery", "ac", "charging"]) {
-          for (let p = 0; p <= 100; p++) {
-            for (const gauge of [true, false]) {
-            const { raw } = C.buildTheme(state(p, kind, dark), { palette, intensity, gauge });
-            for (const [fg, bg] of TEXT_PAIRS) {
-              const ratio = C.contrast(raw[fg], raw[bg]);
-              if (ratio < worst.ratio) worst = { ratio, fg, bg, palette, intensity, dark, kind, p, gauge };
-            }
-            }
-          }
+  for (const style of ["tank", "vivid", "alert"]) for (const palette of Object.keys(C.PALETTES))
+    for (const intensity of [0.5, 1, 1.5, 2]) for (const dark of [true, false]) for (const gauge of [true, false])
+      for (const kind of ["battery", "ac", "charging"]) for (let p = 0; p <= 100; p++) {
+        const { raw } = C.buildTheme(state(p, kind, dark), { style, palette, intensity, gauge });
+        for (const [fg, bg] of TEXT_PAIRS) {
+          const ratio = C.contrast(raw[fg], raw[bg]);
+          if (ratio < worst.ratio) worst = { ratio, fg, bg, style, palette, intensity, dark, kind, p, gauge };
         }
       }
-    }
-  }
   assert.ok(worst.ratio >= C.MIN_CONTRAST, `worst contrast ${worst.ratio.toFixed(2)}: ${JSON.stringify(worst)}`);
+});
+
+test("inactive tab titles stay readable as Firefox draws them, faded to about 60%", () => {
+  const worst = (style, dark, intensity) => {
+    let least = Infinity;
+    for (const palette of Object.keys(C.PALETTES)) for (const kind of ["battery", "ac", "charging"]) for (let p = 0; p <= 100; p++) {
+      const { raw, gauge } = C.buildTheme(state(p, kind, dark), { style, palette, intensity });
+      for (const bg of [raw.frame, raw.frame_inactive, ...(gauge ? [gauge.empty] : [])]) {
+        least = Math.min(least, C.contrast(C.faded(raw.tab_background_text, bg), bg));
+      }
+    }
+    return least;
+  };
+  assert.ok(worst("tank", true, 1) >= C.MIN_CONTRAST, "Address bar, dark: full text contrast");
+  // Elsewhere the fade puts 4.5:1 out of reach in some states; 3:1 always holds.
+  for (const style of ["tank", "vivid", "alert"]) for (const dark of [true, false]) for (const intensity of [0.5, 1, 1.5]) {
+    assert.ok(worst(style, dark, intensity) >= 3, `${style} dark=${dark} x${intensity}: ${worst(style, dark, intensity).toFixed(2)}`);
+  }
 });
 
 test("theme output is well-formed", () => {
