@@ -42,7 +42,8 @@ put_file() {
 }
 
 # self_check <helper>: runs it once (at most 10 s). 0 ok, 3 battery not
-# readable right now (still installed), anything else: the helper is broken.
+# readable right now (still installed), 4 the computer has no battery,
+# anything else: the helper is broken.
 self_check() {
     local out code pid
     out="$(mktemp "${TMPDIR:-/tmp}/battery-theme-check.XXXXXX")"
@@ -60,7 +61,11 @@ self_check() {
     code=0
     wait "$pid" || code=$?
     # Exit 0 must come with a v1 state, or it is not our helper working.
-    if [ "$code" -eq 0 ] && ! grep -q '"v":1' "$out"; then code=2; fi
+    if [ "$code" -eq 0 ]; then
+        if ! grep -q '"v":1' "$out"; then code=2
+        elif grep -q '"has_battery":false' "$out"; then code=4
+        fi
+    fi
     rm -f "$out"
     return "$code"
 }
@@ -100,6 +105,7 @@ check=0
 self_check "$HELPER" || check=$?
 case "$check" in
     0) echo "Check: the helper runs and reads the battery." ;;
+    4) echo "Check: the helper runs, but this computer reports no battery. Firefox will keep your own theme." ;;
     3) echo "Check: the helper runs, but could not read the battery right now. Firefox will show 'helper not connected' until it can." ;;
     *)
         echo "Check failed: the installed helper did not run properly (code $check)." >&2

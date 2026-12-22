@@ -314,6 +314,14 @@ test("uninstallers remove only our own files and leave look-alikes and links alo
   assert.match(r.stdout, /Left alone/);
   assert.ok(fs.existsSync(theirs));
 
+  const other = newHome();
+  fs.mkdirSync(path.dirname(linuxHelper(other)), { recursive: true });
+  fs.writeFileSync(linuxHelper(other), "#!/bin/sh\n# another app's helper\n");
+  const l = run(LINUX_UNINSTALL, other);
+  assert.strictEqual(l.status, 0);
+  assert.match(l.stdout, /Left alone/);
+  assert.ok(fs.existsSync(linuxHelper(other)), "the Linux uninstaller spares it too");
+
   const lhome = newHome();
   assert.strictEqual(run(LINUX_INSTALL, lhome).status, 0);
   const victim = path.join(lhome, "victim.txt");
@@ -324,6 +332,37 @@ test("uninstallers remove only our own files and leave look-alikes and links alo
   assert.ok(fs.lstatSync(linuxManifest(lhome)).isSymbolicLink(), "the link is not removed");
   assert.strictEqual(read(victim), "precious");
   assert.ok(!fs.existsSync(linuxHelper(lhome)), "our own helper is removed");
+});
+
+test("Linux uninstall finds the helper even when XDG_DATA_HOME is not what it was at install time", () => {
+  for (const folder of ["data", 'my "odd" data']) {
+    const home = newHome();
+    const data = path.join(home, folder);
+    const env = { PATH: process.env.PATH, HOME: home };
+    const bash = (script, extra) => spawnSync("/bin/bash", [script], { env: { ...env, ...extra }, encoding: "utf8" });
+    assert.strictEqual(bash(LINUX_INSTALL, { XDG_DATA_HOME: data }).status, 0);
+    const helper = path.join(data, "battery-theme", "battery-host.sh");
+    assert.ok(fs.existsSync(helper));
+    assert.strictEqual(bash(LINUX_UNINSTALL).status, 0);
+    assert.ok(!fs.existsSync(path.dirname(helper)), `${folder}: helper and its folder are gone`);
+    assert.ok(!fs.existsSync(linuxManifest(home)));
+  }
+});
+
+test("on a computer without a battery the installers say so", () => {
+  const sysfs = fs.mkdtempSync(path.join(os.tmpdir(), "bt-sysfs-"));
+  const pmset = fs.mkdtempSync(path.join(os.tmpdir(), "bt-test-"));
+  fs.writeFileSync(path.join(pmset, "batt"), "Now drawing from 'AC Power'\n");
+  fs.writeFileSync(path.join(pmset, "lowpower"), "0");
+  for (const script of [LINUX_INSTALL, MAC_INSTALL]) {
+    const r = spawnSync("/bin/bash", [script], {
+      env: { PATH: `${path.join(__dirname, "fake-bin")}:${process.env.PATH}`, HOME: newHome(), BATTERY_THEME_SYSFS: sysfs, FAKE_DIR: pmset },
+      encoding: "utf8",
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /this computer reports no battery/);
+    assert.doesNotMatch(r.stdout, /reads the battery/);
+  }
 });
 
 test("installers run the installed helper as a check, and fail when it is broken", () => {

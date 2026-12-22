@@ -4,8 +4,14 @@
 # Nothing else in those folders is touched.
 
 NAME="com.williamricchiuti.batterytheme"
-HOST_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/battery-theme"
 MANIFEST="$HOME/.mozilla/native-messaging-hosts/$NAME.json"
+HOST_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/battery-theme"
+# Our own manifest says where the helper really went: XDG_DATA_HOME may have
+# been different when it was installed. (Undo the installer's JSON escaping.)
+if [ -f "$MANIFEST" ] && [ ! -L "$MANIFEST" ] && grep -qF "\"name\": \"$NAME\"" "$MANIFEST"; then
+    installed="$(sed -n 's/^ *"path": "\(.*\)\/battery-host\.sh",$/\1/p' "$MANIFEST" | sed 's/\\\(["\\]\)/\1/g')"
+    case "$installed" in /*/battery-theme) HOST_DIR="$installed" ;; esac
+fi
 FLATPAK_DIR="$HOME/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts"
 
 for f in "$HOST_DIR/battery-host.sh" "$MANIFEST" \
