@@ -140,3 +140,59 @@ test("setup page: says what the install command really does on this system", asy
   assert.doesNotMatch(win, /download|checksum/, "install.bat copies files, it downloads nothing");
   assert.match(win, /copies three files.*registry entry/);
 });
+
+test("toolbar button: shows the exact percentage, the time left, and what is wrong when there is no reading", async () => {
+  const ff = await running(reading(42, { minutes_remaining: 192 }));
+  assert.strictEqual(ff.button.badge, "42");
+  assert.strictEqual(ff.button.title, "42% · On battery · 3h 12m left");
+  ff.ports[0].say(reading(43, { on_ac: true, charging: true }));
+  await ff.settle();
+  assert.strictEqual(ff.button.badge, "43");
+  assert.strictEqual(ff.button.title, "43% · Charging");
+  const popup = await ff.open("popup");
+  await popup.change("badge", false);
+  assert.strictEqual(ff.button.badge, "", "the number can be turned off");
+
+  const icon = () => Buffer.from(ff.button.icon.split(",")[1], "base64").toString();
+  ff.ports[0].say({ v: 1, has_battery: false, percentage: null, on_ac: true, charging: false, charged: false, minutes_remaining: null, low_power: false, dark: true, hb: 60 });
+  await ff.settle();
+  assert.match(ff.button.title, /no battery/);
+  assert.match(icon(), />-</);
+  const alone = fakeFirefox({ local: { settings: settings() } });
+  await alone.startBackground();
+  assert.match(alone.button.title, /helper not connected/);
+  assert.match(Buffer.from(alone.button.icon.split(",")[1], "base64").toString(), />\?</);
+});
+
+test("popup: each style, once clicked, is saved and painted", async () => {
+  const ff = await running(reading(35));
+  const popup = await ff.open("popup");
+  for (const style of ["vivid", "alert", "tank"]) {
+    await popup.change("style", style);
+    assert.strictEqual(ff.storage.local.settings.style, style);
+    assert.deepStrictEqual(ff.theme.colors, themeFor(reading(35), settings({ style })), style);
+  }
+});
+
+test("someone else's theme pauses the tint and is left alone; Resume paints again", async () => {
+  const ff = await running(reading(70));
+  await ff.advance(20000);
+  await ff.chooseTheme();
+  await ff.advance(1000);
+  assert.strictEqual(ff.storage.local.settings.enabled, false);
+  assert.strictEqual(ff.theme.colors.frame, "#123456", "their theme is still there");
+  assert.strictEqual(ff.button.badge, "70", "the button keeps showing the battery");
+  const popup = await ff.open("popup");
+  assert.strictEqual(popup.$("pausedForTheme").hidden, false);
+  await popup.click("resume");
+  assert.strictEqual(ff.theme.colors.frame, themeFor(reading(70), settings()).frame);
+});
+
+test("an unchanged battery costs nothing: an hour of heartbeats paints no theme", async () => {
+  const ff = await running(reading(78));
+  await ff.advance(10000);
+  const before = ff.paints.length;
+  for (let i = 0; i < 60; i++) { ff.ports[0].say(reading(78)); await ff.advance(60000); await ff.watchdog(); }
+  assert.strictEqual(ff.paints.length, before);
+  assert.strictEqual(ff.ports.length, 1, "and one helper is enough");
+});
