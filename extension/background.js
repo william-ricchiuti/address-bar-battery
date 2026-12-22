@@ -389,6 +389,7 @@ const STALE_GRACE_MS = 30000;
 const staleAfterMs = (hb) => hb * 2000 + STALE_GRACE_MS;
 
 let port = null;
+let connectedAt = 0;    // when the current port was opened
 let lastMessageAt = 0;  // when the current port last sent a valid message
 let heartbeat = null;   // the current helper's "hb", or null
 let failures = 0;
@@ -458,7 +459,8 @@ function connect() {
   port = p;
   lastMessageAt = 0;
   heartbeat = null;
-  const connectedAt = Date.now();
+  const openedAt = Date.now();
+  connectedAt = openedAt;
   let gotMessage = false;
   let held = null;      // latest reading from a helper we do not trust yet
   let holdTimer = null;
@@ -524,7 +526,7 @@ function connect() {
     clearTimeout(silentTimer);
     const reason = p.error ? p.error.message : "host exited";
     console.warn("Address Bar Battery: host disconnected:", reason);
-    if (gotMessage && Date.now() - connectedAt > STABLE_MS) {
+    if (gotMessage && Date.now() - openedAt > STABLE_MS) {
       // It had been working for a while, so this is a one-off crash or a
       // sleep/wake hiccup. Keep the current theme and retry right away; the
       // watchdog alarm is the backstop if this page gets suspended first.
@@ -556,11 +558,27 @@ function checkFresh() {
   if (!port || !heartbeat || !lastMessageAt) return;
   if (Date.now() - lastMessageAt <= staleAfterMs(heartbeat)) return;
   console.warn(`Address Bar Battery: helper silent for ${Math.round((Date.now() - lastMessageAt) / 1000)} s (heartbeat ${heartbeat} s); restarting it`);
+  dropPort();
+  connect();
+}
+
+// Lets go of the current helper; Firefox then ends it.
+function dropPort() {
   const old = port;
   port = null;
   clearTimeout(staleTimer);
   try { old.disconnect(); } catch (err) {}
-  connect();
+}
+
+// "Try again" with a helper that is running but no use: one that is too old,
+// or one that has had its time and said nothing. The user may just have
+// installed a new one, and only a new connection starts it. A helper that is
+// still within its first seconds is left alone, so pressing twice is harmless.
+function dropUselessHelper() {
+  if (!port) return;
+  const outdated = lastMessageAt > 0 && lastView && lastView.kind === "old-helper";
+  const silent = lastMessageAt === 0 && Date.now() - connectedAt >= FIRST_MESSAGE_MS;
+  if (outdated || silent) dropPort();
 }
 
 // The watchdog reconnects after a host failure, revives the connection if
@@ -578,6 +596,7 @@ browser.alarms.onAlarm.addListener((alarm) => {
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg || (msg.type !== "wake" && msg.type !== "retry")) return;
   ready.then(() => {
+    if (msg.type === "retry") dropUselessHelper();
     connect();
     // Firefox 140 does not deliver the prefers-color-scheme change event to
     // this page (160 does), so there an OS light/dark switch is picked up on

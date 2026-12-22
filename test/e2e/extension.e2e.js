@@ -247,10 +247,13 @@ test("a helper that starts but never answers is reported, not waited on forever"
     const view = (await b.session()).view;
     assert.ok(view, "a view is published even when the helper stays silent");
     assert.strictEqual(view.kind, "no-host");
-    // If it does answer in the end, the reading is used.
+    // Once a working helper is installed, "Try again" starts it in place of the silent one.
     b.setMode("normal");
+    b.setState({ percentage: 50 });
     await b.inExtensionPage(`const done = arguments[0]; browser.runtime.sendMessage({ type: "retry" }).then(() => done(1), () => done(0));`);
-    assert.strictEqual((await b.session()).view.kind, "no-host", "still the same silent helper");
+    await sleep(2500);
+    assert.strictEqual((await b.session()).view.kind, "battery", "the new helper's reading is used");
+    assert.strictEqual(b.helperStarts(), 2, "started once more, no more than that");
   });
 });
 
