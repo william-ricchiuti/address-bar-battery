@@ -48,10 +48,12 @@ test("a failure exits 1 and is named", () => {
   assert.match(r.written, /Not green:\*\* 1 failed/);
 });
 
-test("cancelled tests, an unfinished report, a missing report or too few tests are not green", () => {
+test("cancelled tests, an unfinished report, a missing report, too few passes or nothing but skips are not green", () => {
   assert.strictEqual(run("TAP version 13\nok 1 - a\n" + totals(2, 1, 0, 0, 1)).code, 1);
   assert.strictEqual(run("TAP version 13\nok 1 - a\n").code, 1);
   assert.strictEqual(run(null).code, 1);
-  assert.strictEqual(run(totals(3, 3, 0, 0), "--min-tests", "5").code, 1);
+  assert.strictEqual(run(totals(3, 3, 0, 0), "--min-passed", "5").code, 1);
+  assert.strictEqual(run(totals(28, 0, 0, 28), "--min-passed", "5").code, 1, "everything skipped");
+  assert.strictEqual(run(totals(28, 0, 0, 28)).code, 1);
   assert.strictEqual(run(totals(0, 0, 0, 0)).code, 1);
 });

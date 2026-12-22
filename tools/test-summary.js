@@ -1,15 +1,16 @@
 // Reads a node --test TAP report and states pass / skip / fail plainly,
 // listing every skipped test with its reason, so a skip is never read as a pass.
 // Writes to the GitHub job summary when GITHUB_STEP_SUMMARY is set.
-//   node tools/test-summary.js <report.tap> <label> [--min-tests N]
+//   node tools/test-summary.js <report.tap> <label> [--min-passed N]
 // Exits 1 if the report is missing, any test failed or was cancelled, or fewer
-// than N tests ran (default 1): an empty run is not a green run.
+// than N tests passed (default 1): a run that is empty, or skipped everything,
+// is not a green run.
 "use strict";
 const fs = require("node:fs");
 
 const [file, label = "Tests", ...rest] = process.argv.slice(2);
-const minIdx = rest.indexOf("--min-tests");
-const minTests = minIdx >= 0 ? Number(rest[minIdx + 1]) : 1;
+const minIdx = rest.indexOf("--min-passed");
+const minPassed = minIdx >= 0 ? Number(rest[minIdx + 1]) : 1;
 
 if (!file || !fs.existsSync(file)) {
   console.error(`test-summary: no TAP report at ${file}`);
@@ -38,7 +39,7 @@ const problems = [];
 if (Object.values(totals).some(Number.isNaN)) problems.push("TAP report has no totals; the run did not finish");
 if (totals.fail > 0) problems.push(`${totals.fail} failed`);
 if (totals.cancelled > 0) problems.push(`${totals.cancelled} cancelled`);
-if (totals.tests < minTests) problems.push(`only ${totals.tests} tests ran, expected at least ${minTests}`);
+if (totals.pass < minPassed) problems.push(`only ${totals.pass} tests passed, expected at least ${minPassed}`);
 
 const lines = [
   `### ${label}`,
