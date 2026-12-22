@@ -624,7 +624,12 @@
       theme.properties.additional_backgrounds_tiling = ["no-repeat"];
     }
 
-    return { theme, raw, dark, accent, gauge };
+    // The extension's own popup: neutral surfaces, whatever the style and tint
+    // strength. It must not borrow the tinted address field or the tab text
+    // colour, which are chosen for other backgrounds.
+    const panel = { bg: B.toolbar, text: B.text, muted: B.muted, line: B.line, field: B.field };
+
+    return { theme, raw, dark, accent, gauge, panel };
   }
 
   // ---------------------------------------------------------------------------

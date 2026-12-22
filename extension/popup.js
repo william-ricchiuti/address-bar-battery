@@ -18,7 +18,7 @@ let retryFailed = false; // the last "Try again" did not find the helper
 let retryTimer = null;
 let pausedBy = null; // "theme" when the extension paused itself for another theme
 
-// Paint the popup with the same surfaces as the browser chrome.
+// Paint the popup with the model's neutral surfaces and the state colour.
 function applyColors(state) {
   const root = document.documentElement.style;
   if (!state) {
@@ -29,12 +29,7 @@ function applyColors(state) {
     return;
   }
   const built = Colors.buildTheme(state, settings);
-  const c = built.theme.colors;
-  root.setProperty("--bg", c.popup);
-  root.setProperty("--text", c.popup_text);
-  root.setProperty("--muted", c.tab_background_text);
-  root.setProperty("--line", c.popup_border);
-  root.setProperty("--field", c.toolbar_field);
+  for (const [name, colour] of Object.entries(built.panel)) root.setProperty(`--${name}`, Colors.css(colour));
   root.setProperty("--accent", Colors.css(built.accent));
   const dark = [12, 12, 16], light = [255, 255, 255];
   const onAccent = Colors.contrast(dark, built.accent) >= Colors.contrast(light, built.accent) ? dark : light;

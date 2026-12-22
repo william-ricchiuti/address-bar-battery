@@ -355,6 +355,18 @@ test("Address bar style: the address field stands out at every level, and most w
   }
 });
 
+test("popup: text and the battery meter stay readable in every style, at every tint strength", () => {
+  for (const style of ["tank", "vivid", "alert"]) for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false])
+    for (const intensity of [0.5, 1, 1.5]) for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      const { panel, accent } = C.buildTheme(state(p, kind, dark), { style, palette, intensity });
+      const label = `${style}/${palette}/${dark ? "dark" : "light"}/x${intensity} ${p}% ${kind}`;
+      assert.ok(C.contrast(panel.text, panel.field) >= C.MIN_CONTRAST, `option labels: ${label}`);
+      assert.ok(C.contrast(panel.text, panel.bg) >= C.MIN_CONTRAST, `text: ${label}`);
+      assert.ok(C.contrast(panel.muted, panel.bg) >= C.MIN_CONTRAST, `hints: ${label}`);
+      assert.ok(C.contrast(accent, panel.field) >= 3, `meter: ${label} (${C.contrast(accent, panel.field).toFixed(2)})`);
+    }
+});
+
 test("low battery stays urgent on AC and while charging", () => {
   assert.ok(C.urgency(state(5, "ac"), { style: "tank" }) > 0.7);
   assert.ok(C.urgency(state(5, "charging"), { style: "tank" }) > 0.7);
