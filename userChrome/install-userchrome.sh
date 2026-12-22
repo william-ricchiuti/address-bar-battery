@@ -33,6 +33,7 @@ else
     done
 fi
 INI="$FIREFOX_DIR/profiles.ini"
+OLD_MARK='Battery Theme — userChrome.css' # first line of the stylesheet the old installer wrote
 IMPORT_LINE='@import "battery-theme.css"; /* Address Bar Battery */'
 
 action=install
@@ -164,7 +165,12 @@ USER_CHROME="$CHROME_DIR/userChrome.css"
 OURS="$CHROME_DIR/battery-theme.css"
 
 if [ "$action" = uninstall ]; then
-    if [ -f "$USER_CHROME" ] && grep -qF 'battery-theme.css' "$USER_CHROME"; then
+    if [ -f "$USER_CHROME" ] && grep -qF "$OLD_MARK" "$USER_CHROME"; then
+        # The old installer copied its whole stylesheet here.
+        backup_user_chrome
+        rm -f "$USER_CHROME"
+        echo "Removed $USER_CHROME"
+    elif [ -f "$USER_CHROME" ] && grep -qF 'battery-theme.css' "$USER_CHROME"; then
         backup_user_chrome
         grep -vF 'battery-theme.css' "$USER_CHROME" > "$USER_CHROME.tmp" || true
         mv "$USER_CHROME.tmp" "$USER_CHROME"
@@ -182,7 +188,7 @@ cp "$SCRIPT_DIR/battery-theme.css" "$OURS"
 
 if [ ! -f "$USER_CHROME" ]; then
     printf '%s\n' "$IMPORT_LINE" > "$USER_CHROME"
-elif grep -qF 'Battery Theme — userChrome.css' "$USER_CHROME"; then
+elif grep -qF "$OLD_MARK" "$USER_CHROME"; then
     # Left behind by the old installer, which copied its whole stylesheet here.
     backup_user_chrome
     printf '%s\n' "$IMPORT_LINE" > "$USER_CHROME"
@@ -207,7 +213,7 @@ printf '%s\n' "$targets" | while IFS= read -r p; do
 done
 if [ "$action" = uninstall ]; then
     found_ours="$(printf '%s\n' "$targets" | while IFS= read -r p; do
-        if [ -f "$p/chrome/battery-theme.css" ] || grep -qsF 'battery-theme.css' "$p/chrome/userChrome.css"; then echo yes; fi
+        if [ -f "$p/chrome/battery-theme.css" ] || grep -qsF -e 'battery-theme.css' -e "$OLD_MARK" "$p/chrome/userChrome.css"; then echo yes; fi
     done)"
     if [ -z "$found_ours" ]; then
         echo "No tab outlines found in:"

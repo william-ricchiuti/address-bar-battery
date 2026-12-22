@@ -15,8 +15,9 @@ if [ -f "$MANIFEST" ] && [ ! -L "$MANIFEST" ] && grep -qF "\"name\": \"$NAME\"" 
 fi
 FLATPAK_DIR="$HOME/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts"
 
-for f in "$INSTALLED_DIR/battery-host.sh" "$HOST_DIR/battery-host.sh" "$MANIFEST" \
-    "$FLATPAK_DIR/battery-host.sh" "$FLATPAK_DIR/$NAME.json"; do
+files=("$HOST_DIR/battery-host.sh" "$MANIFEST" "$FLATPAK_DIR/battery-host.sh" "$FLATPAK_DIR/$NAME.json")
+[ "$INSTALLED_DIR" = "$HOST_DIR" ] || files=("$INSTALLED_DIR/battery-host.sh" "${files[@]}")
+for f in "${files[@]}"; do
     [ -e "$f" ] || [ -L "$f" ] || continue
     case "$f" in *.json) mark="\"name\": \"com.williamricchiuti.batterytheme\"" ;; *) mark="battery theme native messaging host" ;; esac
     # Only what this project installed: a plain file with our marker in it.

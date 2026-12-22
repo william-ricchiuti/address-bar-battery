@@ -15,6 +15,10 @@ if (rest.length && (rest[0] !== "--min-passed" || rest.length !== 2 || !(minPass
   process.exit(1); // a mistyped option must not quietly drop the check
 }
 
+if (label.startsWith("--")) {
+  console.error("test-summary: the label is missing");
+  process.exit(1);
+}
 if (!file || !fs.existsSync(file)) {
   console.error(`test-summary: no TAP report at ${file}`);
   process.exit(1);

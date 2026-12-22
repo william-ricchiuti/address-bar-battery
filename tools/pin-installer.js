@@ -33,7 +33,7 @@ const cannotTell = (tag) =>
   !inGit() ? "not a git checkout"
     : tagExists(tag) ? null
       : git("rev-parse", "--is-shallow-repository").stdout.toString().trim() === "true" || !git("tag", "--list").stdout.toString().trim()
-        ? `the release tags were not fetched, so ${tag} may already be released` : null;
+        ? `the release tags were not fetched, so ${tag} may already be released (git fetch --tags)` : null;
 
 const fromTree = (f) => fs.readFileSync(path.join(ROOT, "host", f));
 function fromTag(tag, f) {
@@ -59,7 +59,7 @@ if (require.main === module) {
   const text = fs.readFileSync(INSTALL, "utf8");
   const tag = releaseTag(text);
   if (cannotTell(tag)) {
-    console.error(`Nothing changed: ${cannotTell(tag)}. Run git fetch --tags --unshallow (or --tags) first.`);
+    console.error(`Nothing changed: ${cannotTell(tag)}.`);
     process.exit(1);
   }
   const next = withBlock(text);

@@ -73,6 +73,15 @@ test("userChrome.css left by the old installer is replaced by the import (with a
   assert.strictEqual(run(USERCHROME, home).status, 0);
   assert.strictEqual(read(path.join(dir, "userChrome.css")), IMPORT + "\n");
   assert.strictEqual(backups(dir).length, 1);
+
+  // Uninstalling without ever having updated removes that stylesheet, with a backup.
+  const old = fakeHome([{ dir: "abc.default-release" }]);
+  const oldDir = old.chrome("abc.default-release");
+  fs.mkdirSync(oldDir, { recursive: true });
+  fs.writeFileSync(path.join(oldDir, "userChrome.css"), "/* Battery Theme — userChrome.css\n */\n.old { color: red; }\n");
+  assert.match(run(USERCHROME, old.home, ["--uninstall"]).stdout, /Done/);
+  assert.ok(!fs.existsSync(path.join(oldDir, "userChrome.css")));
+  assert.strictEqual(backups(oldDir).length, 1);
 });
 
 test("several profiles: uses the one marked default, refuses to guess otherwise", () => {
