@@ -326,8 +326,10 @@ async function notifyOnce(state) {
 // suppress critical repeats.
 async function onNotificationClicked(id) {
   if (id === "battery-gauge-low") {
-    notified = Colors.snoozeNotified(notified, Date.now());
-    browser.storage.session.set({ notified }).catch(() => {});
+    // After the record is loaded (the click may have woken this page) and
+    // after a warning that is just being shown, or either would undo it.
+    const now = Date.now();
+    notifying = Promise.all([ready, notifying]).then(() => keepNotified(Colors.snoozeNotified(notified, now)));
   }
   try { if (browser.action.openPopup) await browser.action.openPopup(); } catch (err) {}
 }

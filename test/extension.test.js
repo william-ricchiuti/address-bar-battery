@@ -158,6 +158,14 @@ test("a low battery shows a warning, and clicking it snoozes even right after th
   assert.strictEqual(ff.shown.length, 1, "quiet for half an hour after a click");
   await keepSaying(5);
   assert.strictEqual(ff.shown.length, 2, "then it warns again");
+
+  // A click that lands before the woken page has loaded its record still counts.
+  ff.helper = (port) => port.say(reading(9));
+  ff.startBackground();
+  ff.clickNotification("battery-gauge-low");
+  await ff.settle();
+  assert.ok(ff.storage.session.notified.snoozeUntil > ff.now, "snoozed");
+  assert.ok(ff.storage.session.notified.critical, "and the record is kept");
 });
 
 test("setup page: after 'Keep my current theme' it says the theme is unchanged, and it is", async () => {
