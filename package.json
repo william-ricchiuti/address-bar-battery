@@ -1,6 +1,6 @@
 {
-  "name": "battery-theme",
-  "description": "Firefox theme that reflects laptop battery state (extension + native messaging host)",
+  "name": "address-bar-battery",
+  "description": "Your Firefox address bar changes colour with your laptop battery (add-on + helper script)",
   "scripts": {
     "test": "node --test test/*.test.js",
     "lint": "web-ext lint --source-dir extension",
