@@ -27,6 +27,14 @@ const inGit = () => git("rev-parse", "--git-dir").status === 0;
 const releaseTag = (text) => (text.match(/^REF="([^"]+)"$/m) || [])[1];
 const tagExists = (tag) => git("rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`).status === 0;
 
+// Without tags (a shallow clone, a zip) nobody can tell whether REF is already
+// released, and checksums of host/ would be the wrong ones if it is.
+const cannotTell = (tag) =>
+  !inGit() ? "not a git checkout"
+    : tagExists(tag) ? null
+      : git("rev-parse", "--is-shallow-repository").stdout.toString().trim() === "true" || !git("tag", "--list").stdout.toString().trim()
+        ? `the release tags were not fetched, so ${tag} may already be released` : null;
+
 const fromTree = (f) => fs.readFileSync(path.join(ROOT, "host", f));
 function fromTag(tag, f) {
   const r = git("show", `refs/tags/${tag}:host/${f}`);
@@ -45,12 +53,16 @@ function withBlock(text, source = "release") {
   return text.replace(re, `# BEGIN PINNED\nPINNED="\n${lines.join("\n")}\n"\n# END PINNED`);
 }
 
-module.exports = { withBlock, inGit, releaseTag, tagExists, fromTag, FILES };
+module.exports = { withBlock, cannotTell, releaseTag, tagExists, fromTag, FILES };
 
 if (require.main === module) {
   const text = fs.readFileSync(INSTALL, "utf8");
-  const next = withBlock(text);
   const tag = releaseTag(text);
+  if (cannotTell(tag)) {
+    console.error(`Nothing changed: ${cannotTell(tag)}. Run git fetch --tags --unshallow (or --tags) first.`);
+    process.exit(1);
+  }
+  const next = withBlock(text);
   const what = tagExists(tag) ? `the helper released as ${tag}` : `host/ (${tag} is not tagged yet)`;
   if (process.argv.includes("--check")) {
     if (next !== text) {

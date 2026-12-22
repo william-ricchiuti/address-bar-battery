@@ -8,14 +8,14 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { withBlock, inGit, releaseTag, tagExists, fromTag, FILES } = require("../tools/pin-installer.js");
+const { withBlock, cannotTell, releaseTag, tagExists, fromTag, FILES } = require("../tools/pin-installer.js");
 
 const text = fs.readFileSync(path.join(__dirname, "..", "install.sh"), "utf8");
 const tag = releaseTag(text);
 
-test("install.sh checksums match the helper it downloads", { skip: inGit() ? false : "not a git checkout: the release tag cannot be read" }, () => {
+test("install.sh checksums match the helper it downloads", { skip: cannotTell(tag) || false }, () => {
   assert.strictEqual(withBlock(text), text,
-    `run: node tools/pin-installer.js (if ${tag} is already released, run git fetch --tags first)`);
+    "run: node tools/pin-installer.js");
   for (const f of FILES) assert.match(text, new RegExp(`^${f.replace(".", "\\.")} [0-9a-f]{64}$`, "m"), f);
 });
 
@@ -35,3 +35,22 @@ test("this install.sh still installs from its release tag, as version 1.9.0 tell
       assert.strictEqual(r.status, 0, `${system}: ${r.stderr}`);
     }
   });
+
+test("the pin tool refuses to guess when the release tags are missing", { skip: spawnSync("git", ["--version"]).status !== 0 && "no git" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pin-"));
+  fs.cpSync(path.join(__dirname, "..", "host"), path.join(dir, "host"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "tools"));
+  fs.copyFileSync(path.join(__dirname, "..", "tools", "pin-installer.js"), path.join(dir, "tools", "pin-installer.js"));
+  fs.appendFileSync(path.join(dir, "host", "linux", "battery-host.sh"), "# changed since the release\n");
+  fs.writeFileSync(path.join(dir, "install.sh"), text);
+  const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...a], { cwd: dir });
+  const pin = (...a) => spawnSync(process.execPath, ["tools/pin-installer.js", ...a], { cwd: dir, encoding: "utf8" });
+  git("init", "-q"); git("add", "."); git("commit", "-qm", "x");
+  assert.strictEqual(pin().status, 1);
+  assert.strictEqual(fs.readFileSync(path.join(dir, "install.sh"), "utf8"), text, "install.sh is untouched");
+  // With tags, and none for this version, it is a release being prepared.
+  git("tag", "v0.0.1");
+  assert.strictEqual(pin("--check").status, 1, "--check notices the change");
+  assert.strictEqual(pin().status, 0);
+  assert.strictEqual(pin("--check").status, 0);
+});

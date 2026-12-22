@@ -56,4 +56,5 @@ test("cancelled tests, an unfinished report, a missing report, too few passes or
   assert.strictEqual(run(totals(28, 0, 0, 28), "--min-passed", "5").code, 1, "everything skipped");
   assert.strictEqual(run(totals(28, 0, 0, 28)).code, 1);
   assert.strictEqual(run(totals(0, 0, 0, 0)).code, 1);
+  assert.strictEqual(run(totals(3, 3, 0, 0), "--min-tests", "1").code, 1, "an option it does not know must not quietly drop the check");
 });

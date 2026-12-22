@@ -9,8 +9,11 @@
 const fs = require("node:fs");
 
 const [file, label = "Tests", ...rest] = process.argv.slice(2);
-const minIdx = rest.indexOf("--min-passed");
-const minPassed = minIdx >= 0 ? Number(rest[minIdx + 1]) : 1;
+const minPassed = rest.length ? Number(rest[1]) : 1;
+if (rest.length && (rest[0] !== "--min-passed" || rest.length !== 2 || !(minPassed >= 1))) {
+  console.error(`test-summary: expected --min-passed <number>, got: ${rest.join(" ")}`);
+  process.exit(1); // a mistyped option must not quietly drop the check
+}
 
 if (!file || !fs.existsSync(file)) {
   console.error(`test-summary: no TAP report at ${file}`);
