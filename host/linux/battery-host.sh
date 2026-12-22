@@ -73,8 +73,9 @@ refresh_slow() {
 
 # Power draw jumps from second to second (a page loading, a compile), so an
 # estimate from one reading is off by hours and can look like an emergency.
-# The estimate uses the average draw since the charger last changed, over at
-# most $RATE_WINDOW polls (3 minutes at the default poll), and is null, "still
+# The estimate uses the average draw since the charger last changed. After
+# $RATE_WINDOW polls (3 minutes at the default poll) it becomes a running
+# average, in which older readings count less and less. It is null, "still
 # estimating", for the first $RATE_WARMUP of them: Firefox starting up is
 # itself such a jump. --json and --once answer from their single reading.
 RATE_WINDOW=36

@@ -205,6 +205,17 @@ printf '%s\n' "$targets" | while IFS= read -r p; do
         exit 1
     fi
 done
+if [ "$action" = uninstall ]; then
+    found_ours="$(printf '%s\n' "$targets" | while IFS= read -r p; do
+        if [ -f "$p/chrome/battery-theme.css" ] || grep -qsF 'battery-theme.css' "$p/chrome/userChrome.css"; then echo yes; fi
+    done)"
+    if [ -z "$found_ours" ]; then
+        echo "No tab outlines found in:"
+        printf '%s\n' "$targets" | sed 's/^/  /'
+        echo "If they are in another profile, name it: --uninstall --profile <dir>  (about:support -> Profile Folder)"
+        exit 0
+    fi
+fi
 printf '%s\n' "$targets" | while IFS= read -r p; do
     do_profile "$p"
 done

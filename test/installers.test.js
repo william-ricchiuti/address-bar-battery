@@ -152,6 +152,9 @@ test("Linux: a profile in the new ~/.config location is found, before an old Sna
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(current));
   assert.ok(!fs.existsSync(snap));
+  const moved = profile("cfg/mozilla/firefox");
+  spawnSync("/bin/bash", [USERCHROME], { env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(home, "cfg") } });
+  assert.ok(fs.existsSync(moved), "XDG_CONFIG_HOME is followed");
 });
 
 test("no profiles: fails with guidance and writes nothing", () => {
@@ -171,6 +174,14 @@ test("uninstall removes only what was added", () => {
   assert.strictEqual(run(USERCHROME, home, ["--uninstall"]).status, 0);
   assert.strictEqual(read(path.join(dir, "userChrome.css")), mine);
   assert.ok(!fs.existsSync(path.join(dir, "battery-theme.css")));
+  const again = run(USERCHROME, home, ["--uninstall"]);
+  assert.match(again.stdout, /No tab outlines found in:/, "does not claim to have removed something");
+  assert.doesNotMatch(again.stdout, /Done/);
+});
+
+test("the full-screen stylesheet shows exactly the height of the meter line", () => {
+  const height = read(path.join(ROOT, "extension", "theme-colors.js")).match(/GAUGE_LINE_PX = (\d+)/)[1];
+  assert.match(read(path.join(ROOT, "userChrome", "battery-fullscreen.css")), new RegExp(`max-height: ${height}px`));
 });
 
 test("native host install writes a valid manifest pointing at the installed script; uninstall removes both", () => {
@@ -361,6 +372,13 @@ test("Linux uninstall finds the helper even when XDG_DATA_HOME is not what it wa
     assert.ok(!fs.existsSync(path.dirname(helper)), `${folder}: helper and its folder are gone`);
     assert.ok(!fs.existsSync(linuxManifest(home)));
   }
+  // Installed twice, to two places: both go.
+  const home = newHome(), other = path.join(home, "data");
+  const bash = (script, extra) => spawnSync("/bin/bash", [script], { env: { PATH: process.env.PATH, HOME: home, ...extra } });
+  bash(LINUX_INSTALL);
+  bash(LINUX_INSTALL, { XDG_DATA_HOME: other });
+  bash(LINUX_UNINSTALL);
+  for (const d of [other, path.join(home, ".local", "share")]) assert.ok(!fs.existsSync(path.join(d, "battery-theme")), d);
 });
 
 test("on a computer without a battery the installers say so", () => {

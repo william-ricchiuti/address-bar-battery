@@ -301,3 +301,14 @@ test("a moment of heavy load does not look like an emergency: the estimate is an
   await wait(2000);
   assert.strictEqual(s.messages().at(-1).minutes_remaining, 30, "20 Wh to go at 40 W");
 });
+
+test("a lasting change of load takes over the estimate, however long the battery has been draining", async (t) => {
+  const draining = { capacity: 60, status: "Discharging", energy_now: 30000000, energy_full: 50000000, power_now: 5000000 };
+  const dir = sysfs({ BAT0: battery(draining) });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "0.02" });
+  await wait(9000);
+  write(dir, "BAT0", { power_now: 20000000 });
+  await wait(6000);
+  const last = s.messages().at(-1).minutes_remaining;
+  assert.ok(last <= 100, `6 hours at 5 W, now 90 minutes at 20 W; says ${last}`);
+});

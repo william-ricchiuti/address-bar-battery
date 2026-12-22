@@ -6,15 +6,16 @@
 NAME="com.williamricchiuti.batterytheme"
 MANIFEST="$HOME/.mozilla/native-messaging-hosts/$NAME.json"
 HOST_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/battery-theme"
+INSTALLED_DIR="$HOST_DIR"
 # Our own manifest says where the helper really went: XDG_DATA_HOME may have
 # been different when it was installed. (Undo the installer's JSON escaping.)
 if [ -f "$MANIFEST" ] && [ ! -L "$MANIFEST" ] && grep -qF "\"name\": \"$NAME\"" "$MANIFEST"; then
     installed="$(sed -n 's/^ *"path": "\(.*\)\/battery-host\.sh",$/\1/p' "$MANIFEST" | sed 's/\\\(["\\]\)/\1/g')"
-    case "$installed" in /*/battery-theme) HOST_DIR="$installed" ;; esac
+    case "$installed" in /*/battery-theme) INSTALLED_DIR="$installed" ;; esac
 fi
 FLATPAK_DIR="$HOME/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts"
 
-for f in "$HOST_DIR/battery-host.sh" "$MANIFEST" \
+for f in "$INSTALLED_DIR/battery-host.sh" "$HOST_DIR/battery-host.sh" "$MANIFEST" \
     "$FLATPAK_DIR/battery-host.sh" "$FLATPAK_DIR/$NAME.json"; do
     [ -e "$f" ] || [ -L "$f" ] || continue
     case "$f" in *.json) mark="\"name\": \"com.williamricchiuti.batterytheme\"" ;; *) mark="battery theme native messaging host" ;; esac
@@ -26,5 +27,5 @@ for f in "$HOST_DIR/battery-host.sh" "$MANIFEST" \
         echo "Left alone: $f (not installed by Address Bar Battery, or a link)"
     fi
 done
-rmdir "$HOST_DIR" 2>/dev/null || true
+rmdir "$INSTALLED_DIR" "$HOST_DIR" 2>/dev/null || true
 echo "Done."
