@@ -38,57 +38,73 @@ linux/uninstall.sh aa4c1056b4d608be285f164e2bd83afbf3db5a2fc3e404e73a25425f5693b
 "
 # END PINNED
 
-case "${BATTERY_THEME_OS:-$(uname -s)}" in
-    Darwin) platform=mac ;;
-    Linux) platform=linux ;;
-    *)
-        echo "Unsupported system: $(uname -s). On Windows run host\\windows\\install.bat." >&2
-        exit 1
-        ;;
-esac
-
-case "${1:-}" in
-    "") script=install.sh ;;
-    --uninstall) script=uninstall.sh ;;
-    *) echo "Usage: bash install.sh [--uninstall]" >&2; exit 2 ;;
-esac
-
-# Running from a copy of the project? Use the files next to this script.
+# This script's own path; empty when it is piped into bash. Taken here because
+# inside a function bash fills it in even then.
 self="${BASH_SOURCE[0]:-}"
-if [ -n "$self" ] && [ -f "$self" ]; then
-    here="$(cd "$(dirname "$self")" && pwd)"
-    if [ -f "$here/host/$platform/$script" ]; then
-        exec bash "$here/host/$platform/$script"
-    fi
-fi
 
-# Otherwise (piped from curl) fetch just the helper files for this system.
-if ! command -v curl >/dev/null 2>&1; then
-    echo "curl is needed to download the helper. Install curl, or download the project and run install.sh from it." >&2
-    exit 1
-fi
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
     elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
     else return 1
     fi
 }
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/battery-theme-install.XXXXXX")"
-trap 'rm -rf "$tmp"' EXIT
-for f in battery-host.sh install.sh uninstall.sh; do
-    if ! curl -fsSL "$BASE_URL/host/$platform/$f" -o "$tmp/$f"; then
-        echo "Could not download $BASE_URL/host/$platform/$f" >&2
+
+# Everything happens in main, called on the last line: when the download of
+# this script is cut short, bash has nothing to run.
+main() {
+    local platform script here f want got
+    if [ "$(id -u)" = 0 ] && [ "${SUDO_USER:-root}" != root ]; then
+        echo "Please run this without sudo. The helper is installed for your own user only." >&2
         exit 1
     fi
-    want="$(printf '%s\n' "$PINNED" | awk -v k="$platform/$f" '$1 == k { print $2 }')"
-    if ! got="$(sha256 "$tmp/$f")"; then
-        echo "Cannot check the download: neither sha256sum nor shasum is installed." >&2
+
+    case "${BATTERY_THEME_OS:-$(uname -s)}" in
+        Darwin) platform=mac ;;
+        Linux) platform=linux ;;
+        *)
+            echo "Unsupported system: $(uname -s). On Windows run host\\windows\\install.bat." >&2
+            exit 1
+            ;;
+    esac
+
+    case "${1:-}" in
+        "") script=install.sh ;;
+        --uninstall) script=uninstall.sh ;;
+        *) echo "Usage: bash install.sh [--uninstall]" >&2; exit 2 ;;
+    esac
+
+    # Running from a copy of the project? Use the files next to this script.
+    if [ -n "$self" ] && [ -f "$self" ]; then
+        here="$(cd "$(dirname "$self")" && pwd)"
+        if [ -f "$here/host/$platform/$script" ]; then
+            exec bash "$here/host/$platform/$script"
+        fi
+    fi
+
+    # Otherwise (piped from curl) fetch just the helper files for this system.
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "curl is needed to download the helper. Install curl, or download the project and run install.sh from it." >&2
         exit 1
     fi
-    if [ -z "$want" ] || [ "$got" != "$want" ]; then
-        echo "The downloaded $platform/$f does not match this installer, so nothing was installed." >&2
-        echo "The project may be mid-update: try again in a few minutes, or download a release." >&2
-        exit 1
-    fi
-done
-bash "$tmp/$script"
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/battery-theme-install.XXXXXX")"
+    trap 'rm -rf "$tmp"' EXIT
+    for f in battery-host.sh install.sh uninstall.sh; do
+        if ! curl -fsSL "$BASE_URL/host/$platform/$f" -o "$tmp/$f"; then
+            echo "Could not download $BASE_URL/host/$platform/$f" >&2
+            exit 1
+        fi
+        want="$(printf '%s\n' "$PINNED" | awk -v k="$platform/$f" '$1 == k { print $2 }')"
+        if ! got="$(sha256 "$tmp/$f")"; then
+            echo "Cannot check the download: neither sha256sum nor shasum is installed." >&2
+            exit 1
+        fi
+        if [ -z "$want" ] || [ "$got" != "$want" ]; then
+            echo "The downloaded $platform/$f does not match this installer, so nothing was installed." >&2
+            echo "The project may be mid-update: try again in a few minutes, or download a release." >&2
+            exit 1
+        fi
+    done
+    bash "$tmp/$script"
+}
+
+{ main "$@"; }

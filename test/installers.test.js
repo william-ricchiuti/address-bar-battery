@@ -436,3 +436,80 @@ test("install.sh piped from curl stops, writing nothing, when a download does no
   assert.match(r.stderr, /does not match this installer/);
   assert.ok(!fs.existsSync(macDest(home)), "nothing was installed");
 });
+
+// A folder with one fake command in it, to put first on PATH.
+function fakeCommand(name, body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-bin-"));
+  fs.writeFileSync(path.join(dir, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  return `${dir}:${process.env.PATH}`;
+}
+const LINUX_FILES = (home) => [path.join(home, ".local", "share", "battery-theme", "battery-host.sh"), linuxManifest(home)];
+
+test("every installer and uninstaller refuses to run through sudo and touches nothing", () => {
+  const PATH = fakeCommand("id", "echo 0");
+  for (const script of [path.join(ROOT, "install.sh"), MAC_INSTALL, MAC_UNINSTALL, LINUX_INSTALL, LINUX_UNINSTALL]) {
+    const home = newHome();
+    const r = spawnSync("/bin/bash", [script], { env: { PATH, HOME: home, SUDO_USER: "someone" }, encoding: "utf8" });
+    assert.strictEqual(r.status, 1, script);
+    assert.match(r.stderr, /without sudo/);
+    assert.deepStrictEqual(fs.readdirSync(home), []);
+  }
+});
+
+test("uninstall says so, and fails, when a file cannot be removed", () => {
+  const PATH = fakeCommand("rm", "exit 1");
+  for (const [inst, un] of [[MAC_INSTALL, MAC_UNINSTALL], [LINUX_INSTALL, LINUX_UNINSTALL]]) {
+    const home = newHome();
+    assert.strictEqual(run(inst, home).status, 0);
+    const r = spawnSync("/bin/bash", [un], { env: { ...process.env, PATH, HOME: home }, encoding: "utf8" });
+    assert.strictEqual(r.status, 1);
+    assert.match(r.stderr, /Could not remove/);
+    assert.doesNotMatch(r.stdout, /Removed|Done/);
+  }
+});
+
+test("someone else's file is still noticed when the home folder has a colon in its name", () => {
+  for (const [script, target] of [
+    [MAC_INSTALL, (h) => path.join(macDest(h), "battery-host.sh")],
+    [LINUX_INSTALL, (h) => LINUX_FILES(h)[0]],
+  ]) {
+    const home = path.join(newHome(), "a:b");
+    fs.mkdirSync(path.dirname(target(home)), { recursive: true });
+    fs.writeFileSync(target(home), "mine\n");
+    const r = run(script, home);
+    assert.strictEqual(r.status, 1);
+    assert.match(r.stderr, /already exists/);
+    assert.strictEqual(read(target(home)), "mine\n");
+  }
+});
+
+test("install.sh cut short at any point in its download runs nothing", () => {
+  const text = read(path.join(ROOT, "install.sh"));
+  const cuts = [text.indexOf("main() {") + 400, text.indexOf('bash "$tmp/$script"') + 20, text.lastIndexOf("{ main") - 1, text.lastIndexOf("main") + 4, text.lastIndexOf("}")];
+  for (const cut of cuts) {
+    const home = newHome();
+    const r = spawnSync("/bin/bash", ["-s", "--", "--uninstall"], {
+      input: text.slice(0, cut), cwd: home, encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: home, BATTERY_THEME_OS: "Linux", BATTERY_THEME_BASE_URL: "file:///nonexistent" },
+    });
+    assert.doesNotMatch(r.stdout + r.stderr, /Could not download|Usage/, `cut at ${cut}`);
+    assert.deepStrictEqual(fs.readdirSync(home), []);
+  }
+});
+
+test("Linux: a relative or a Snap app's XDG_DATA_HOME is not used; a helper an earlier version put there is found", () => {
+  const home = newHome();
+  const snap = path.join(home, "snap", "code", "123", ".local", "share");
+  const bash = (script, XDG_DATA_HOME) =>
+    spawnSync("/bin/bash", [script], { cwd: home, env: { PATH: process.env.PATH, HOME: home, XDG_DATA_HOME }, encoding: "utf8" });
+  for (const value of ["relative/data", snap]) {
+    assert.strictEqual(bash(LINUX_INSTALL, value).status, 0);
+    assert.strictEqual(JSON.parse(read(linuxManifest(home))).path, LINUX_FILES(home)[0]);
+    assert.ok(!fs.existsSync(path.resolve(home, value, "battery-theme")));
+    const old = path.resolve(home, value, "battery-theme", "battery-host.sh");
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.copyFileSync(LINUX_FILES(home)[0], old);
+    assert.strictEqual(bash(LINUX_UNINSTALL, value).status, 0);
+    for (const f of [old, ...LINUX_FILES(home)]) assert.ok(!fs.existsSync(f), f);
+  }
+});
