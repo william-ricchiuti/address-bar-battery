@@ -58,6 +58,17 @@ echo   Manifest: "%DEST%\%HOST_NAME%.json"
 echo   Registry: %REG_KEY%
 echo.
 
+REM Firefox starts battery-host.bat through cmd.exe, which gives these two
+REM characters a meaning of their own.
+set "DEST_PLAIN=%DEST:&=%"
+set "DEST_PLAIN=%DEST_PLAIN:^=%"
+if "%DEST_PLAIN%"=="%DEST%" goto :path_ok
+echo WARNING: the folder name "%DEST%"
+echo contains an ampersand or a caret. Firefox may not be able to start the
+echo helper from there, even if the check below succeeds.
+echo.
+:path_ok
+
 if not exist "%PS_EXE%" goto :no_powershell
 echo Current reading from the helper:
 "%PS_EXE%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%DEST%\battery-host.ps1" -Json
@@ -96,8 +107,9 @@ goto :finish
 :check_failed
 echo.
 echo WARNING: the files are installed, but the helper did not return a reading.
-echo The message above says why. On a managed PC, a policy that blocks
-echo PowerShell scripts is the usual cause.
+echo The message above says why. The usual causes are Smart App Control
+echo (Windows Security, App and browser control) or, on a work or school PC,
+echo a policy that blocks PowerShell scripts.
 set "RESULT=1"
 goto :finish
 
