@@ -513,3 +513,71 @@ test("Linux: a relative or a Snap app's XDG_DATA_HOME is not used; a helper an e
     for (const f of [old, ...LINUX_FILES(home)]) assert.ok(!fs.existsSync(f), f);
   }
 });
+
+// One profile whose userChrome.css holds `text` (a string or bytes).
+function profileWith(text) {
+  const { home, chrome } = fakeHome([{ dir: "p.default-release" }]);
+  const dir = chrome("p.default-release"), file = path.join(dir, "userChrome.css");
+  fs.mkdirSync(dir, { recursive: true });
+  if (text !== undefined) fs.writeFileSync(file, text);
+  return { home, dir, file };
+}
+
+test("a userChrome.css that is a link: the file behind it is changed, the link and the permissions stay", () => {
+  const { home, dir, file } = profileWith();
+  const real = path.join(home, "dotfiles.css");
+  fs.writeFileSync(real, "a{}\n", { mode: 0o640 });
+  fs.symlinkSync(real, file);
+  assert.strictEqual(run(USERCHROME, home).status, 0);
+  assert.ok(fs.lstatSync(file).isSymbolicLink());
+  assert.strictEqual(read(real), IMPORT + "\na{}\n");
+  assert.strictEqual(fs.statSync(real).mode & 0o777, 0o640);
+  assert.strictEqual(run(USERCHROME, home, ["--uninstall"]).status, 0);
+  assert.ok(fs.lstatSync(file).isSymbolicLink());
+  assert.strictEqual(read(real), "a{}\n");
+  const b = backups(dir);
+  assert.strictEqual(b.length, 2, "two backups, even within one second");
+  assert.ok(b.some((f) => read(path.join(dir, f)) === "a{}\n"));
+});
+
+test("a dangling userChrome.css link, or a linked battery-theme.css, stops the install with nothing written", () => {
+  const a = profileWith();
+  fs.symlinkSync(path.join(a.home, "missing.css"), a.file);
+  let r = run(USERCHROME, a.home);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /does not exist/);
+  assert.deepStrictEqual(fs.readdirSync(a.dir), ["userChrome.css"]);
+  const b = profileWith("a{}\n");
+  fs.writeFileSync(path.join(b.home, "mine.css"), "mine\n");
+  fs.symlinkSync(path.join(b.home, "mine.css"), path.join(b.dir, "battery-theme.css"));
+  r = run(USERCHROME, b.home);
+  assert.strictEqual(r.status, 1);
+  assert.strictEqual(read(path.join(b.home, "mine.css")), "mine\n");
+  assert.strictEqual(read(b.file), "a{}\n");
+});
+
+test("uninstall removes only the import lines this project gave out", () => {
+  const keep = '/* battery-theme.css is nice */\r\n@import url("battery-theme.css");\r\n/*\r\n@import "battery-theme.css";\r\n*/\r\n.x { color: red }\r\n';
+  const { home, file } = profileWith(
+    `${IMPORT}\r\n@import "battery-theme.css"; /* Battery Theme */\n@import "battery-theme.css";\r\n${keep}`);
+  const r = run(USERCHROME, home, ["--uninstall"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(read(file), keep);
+  assert.match(r.stdout, /still imports/);
+});
+
+test("a commented-out import does not count as installed; a byte order mark stays first", () => {
+  for (const text of ['/* @import "battery-theme.css"; */\na{}\n', '/*\n@import "battery-theme.css";\n*/\n']) {
+    const { home, file } = profileWith(text);
+    assert.strictEqual(run(USERCHROME, home).status, 0);
+    assert.strictEqual(read(file), IMPORT + "\n" + text);
+  }
+  const own = profileWith('@import url(battery-theme.css);\n');
+  assert.strictEqual(run(USERCHROME, own.home).status, 0);
+  assert.strictEqual(read(own.file), '@import url(battery-theme.css);\n', "an import of the user's own is enough");
+  const bom = profileWith("\ufeffa{content:'\u00e9'}\n");
+  assert.strictEqual(run(USERCHROME, bom.home).status, 0);
+  assert.strictEqual(read(bom.file), `\ufeff${IMPORT}\na{content:'\u00e9'}\n`);
+  assert.strictEqual(run(USERCHROME, bom.home, ["--uninstall"]).status, 0);
+  assert.strictEqual(read(bom.file), "\ufeffa{content:'\u00e9'}\n");
+});
