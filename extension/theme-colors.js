@@ -560,7 +560,6 @@
     const tabSelected = tab.bg;
     const popup = B.toolbar;
     const highlight = readableSurface(mix(B.toolbar, accent, 0.3), B.text);
-    const popupHighlight = highlight.bg;
     const sidebar = mix(B.frame, accent, tSidebar);
     const ntp = mix(B.deep, accent, tNtp);
     const ntpCard = mix(dark ? B.frame : B.field, accent, tNtp * 0.6);
@@ -596,6 +595,17 @@
     const fieldSurface = tank
       ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * fieldK)), B.text)
       : { bg: B.field, text: B.text };
+    // The address dropdown has the focused field's colour, so in this style the
+    // chosen suggestion has to stand out from that, not from a neutral popup.
+    // A step toward the text does it; where the field is already so close to
+    // the text that the step is not readable, go the other way.
+    let suggestion = highlight;
+    if (tank) {
+      const { bg, text } = fieldSurface;
+      const away = relativeLuminance(text) > relativeLuminance(bg) ? [0, 0, 0] : [255, 255, 255];
+      const options = [0.18, 0.26].flatMap((t) => [text, away].map((to) => readableSurface(mix(bg, to, t), text)));
+      suggestion = options.find((o) => contrast(o.bg, bg) >= MIN_TAB_SEPARATION) || options[0];
+    }
     const raw = {
       frame,
       frame_inactive: frameInactive,
@@ -619,8 +629,8 @@
       popup,
       popup_border: B.line,
       popup_text: B.text,
-      popup_highlight: popupHighlight,
-      popup_highlight_text: highlight.text,
+      popup_highlight: suggestion.bg,
+      popup_highlight_text: suggestion.text,
       sidebar,
       sidebar_text: textOn(sidebar, B.text),
       sidebar_border: mix(B.line, accent, tLine * 0.6),

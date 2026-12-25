@@ -448,3 +448,12 @@ test("little time left turns the colour amber, then orange, at any level, and ne
     assert.ok(distance(raw.tab_selected, first.tab_selected) < 0.05 && distance(raw.frame, first.frame) < 0.05, `${p}% ${m} min: a missed repaint`);
   }
 });
+
+test("Address bar style: the chosen suggestion in the address dropdown stands out from the rest", () => {
+  for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false]) for (const intensity of [0.5, 1, 1.5])
+    for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      const { raw } = C.buildTheme(state(p, kind, dark), { style: "tank", palette, intensity });
+      const ratio = C.contrast(raw.popup_highlight, raw.toolbar_field_focus);
+      assert.ok(ratio >= 1.25, `${palette}/${dark ? "dark" : "light"}/x${intensity} ${p}% ${kind}: ${ratio.toFixed(2)}`);
+    }
+});
