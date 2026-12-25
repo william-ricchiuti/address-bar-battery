@@ -263,7 +263,9 @@
   // 0 while healthy, rising smoothly to 1 at <= 10% on battery. A low
   // battery remains urgent on AC or while charging, because a weak charger,
   // charge limit, or net drain can still leave the user in trouble. Short
-  // time remaining and Low Power Mode raise urgency earlier.
+  // time remaining and Low Power Mode raise urgency earlier. The time part
+  // is a ramp (from 100 minutes left to 30), not steps: an estimate moves up
+  // and down by a minute all the time, and a step would flicker with it.
   function urgency(state, rawSettings) {
     if (state.charged) return 0;
     const kind = powerKind(state);
@@ -271,8 +273,7 @@
       ? smoothstep((50 - state.percentage) / 40)
       : 0.85 * smoothstep((30 - state.percentage) / 20);
     if (kind === "battery" && typeof state.minutes_remaining === "number") {
-      if (state.minutes_remaining <= 30) u = Math.max(u, 0.85);
-      else if (state.minutes_remaining <= 60) u = Math.max(u, 0.65);
+      u = Math.max(u, 0.85 * smoothstep((100 - state.minutes_remaining) / 70));
     }
     if (state.low_power && kind === "battery") u = Math.min(1, u + 0.15);
     return u;

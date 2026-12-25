@@ -415,3 +415,17 @@ test("time remaining and Low Power Mode raise urgency", () => {
   assert.ok(C.urgency({ ...state(35), minutes_remaining: 20 }, { style: "tank" }) >= 0.85);
   assert.ok(C.urgency({ ...state(35), low_power: true }, { style: "tank" }) > C.urgency(state(35), { style: "tank" }));
 });
+
+const withTime = (p, minutes_remaining, dark = true) => ({ ...state(p, "battery", dark), minutes_remaining });
+
+test("an estimate that moves by a minute never makes the colour jump", () => {
+  for (const style of ["tank", "vivid", "alert"]) for (const dark of [true, false]) for (const p of [80, 45]) for (let m = 1; m <= 240; m++) {
+    const [a, b] = [m, m - 1].map((x) => C.buildTheme(withTime(p, x, dark), { style }).raw);
+    for (const surface of ["toolbar", "toolbar_field", "toolbar_field_border", "frame"]) {
+      const d = distance(a[surface], b[surface]);
+      assert.ok(d < 0.035, `${style} ${p}%, ${m} to ${m - 1} min: ${surface} jumps (${d.toFixed(3)})`);
+    }
+  }
+  assert.ok(C.urgency(withTime(80, 30), null) >= 0.85, "half an hour left is urgent");
+  assert.strictEqual(C.urgency(withTime(80, 100), null), 0);
+});
