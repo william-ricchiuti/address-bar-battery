@@ -608,6 +608,23 @@ test("after a crash loop, a helper that starts slowly but stays up is believed a
   assert.strictEqual(ff.storage.session.failures, 0);
 });
 
+test("a helper that starts slowly and then dies at once, again and again, still counts as crashing", async () => {
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  ff.helper = () => {};
+  await ff.startBackground();
+  for (let i = 0; i < 5; i++) {
+    const port = ff.ports.at(-1);
+    await ff.advance(31000);
+    port.say(reading(50));
+    await ff.advance(500);
+    port.closed = true;
+    port.onDisconnect.fire(port);
+    await ff.watchdog();
+  }
+  assert.strictEqual(ff.storage.session.failures, 5);
+  assert.strictEqual(ff.alarm.periodInMinutes, 5, "checks slow down");
+});
+
 test("a new user who picks a theme before installing the helper is not paused", async () => {
   const ff = fakeFirefox({ local: { settings: settings() } });
   await ff.startBackground();

@@ -269,7 +269,7 @@ async function checkBase() {
     const first = await seen();
     if (first) {
       await new Promise((r) => setTimeout(r, 600));
-      chosen = (await seen()) === first;
+      chosen = (await seen()) === first && painted.base === base; // not switched on by hand meanwhile
     }
   }
   foreignPending = false;
@@ -560,10 +560,10 @@ function connect({ quiet = false } = {}) {
   port = p;
   lastMessageAt = 0;
   heartbeat = null;
-  const openedAt = Date.now();
-  connectedAt = openedAt;
+  connectedAt = Date.now();
   openedQuietly = quiet;
   let gotMessage = false;
+  let spokeAt = 0;      // when it sent its first message
   let held = null;      // latest reading from a helper we do not trust yet
   showHeld = () => {
     if (port === p && held) render(held);
@@ -598,7 +598,10 @@ function connect({ quiet = false } = {}) {
       return;
     }
     const view = parsed.view;
-    if (!gotMessage) stableTimer = startStableTimer();
+    if (!gotMessage) {
+      spokeAt = Date.now();
+      stableTimer = startStableTimer();
+    }
     gotMessage = true;
     lastMessageAt = Date.now();
     heartbeat = view.kind === "battery" && view.state.hb ? view.state.hb : heartbeat;
@@ -627,7 +630,7 @@ function connect({ quiet = false } = {}) {
     clearTimeout(silentTimer);
     const reason = p.error ? p.error.message : "host exited";
     console.warn("Address Bar Battery: host disconnected:", reason);
-    if (gotMessage && Date.now() - openedAt > STABLE_MS) {
+    if (gotMessage && Date.now() - spokeAt > STABLE_MS) {
       // It had been working for a while, so this is a one-off crash or a
       // sleep/wake hiccup. Keep the current theme and retry right away; the
       // watchdog alarm is the backstop if this page gets suspended first.

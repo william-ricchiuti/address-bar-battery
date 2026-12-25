@@ -155,7 +155,7 @@ fi
 # LC_ALL=C: plain bytes, so a file in any encoding passes through unchanged.
 css() {
     local eol=1
-    [ -z "$(tail -c 1 "$2")" ] || eol=0
+    [ "$(tail -c 1 "$2" | od -An -tx1 | tr -d ' \n')" = 0a ] || eol=0
     LC_ALL=C awk -v task="$1" -v eol="$eol" '
         function put(s) { printf "%s%s", (n++ ? "\n" : ""), s }
         # The line without its comments; "inside" carries over to the next line.
