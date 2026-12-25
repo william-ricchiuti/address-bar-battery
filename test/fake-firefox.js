@@ -165,6 +165,7 @@ function fakeFirefox(opts = {}) {
     if (reason) installed.fire({ reason });
     await ff.settle();
   };
+  ff.message = (m) => message.fire(clone(m));
   ff.watchdog = async () => { onAlarm.fire({ name: "watchdog" }); await ff.settle(); };
   // Someone else's theme replaces ours.
   ff.chooseTheme = async () => { ff.theme = { colors: { frame: "#123456" } }; themeUpdated.fire({ theme: ff.theme }); await ff.settle(); };

@@ -627,3 +627,37 @@ test("a woken page with a fixed appearance does not take Firefox's light or dark
   await popup.change("appearance", "auto");
   assert.strictEqual(ff.theme.colors.frame, themeFor(reading(70, { dark: false }), settings()).frame, "the helper's word counts until our system-following theme is on");
 });
+
+test("setup page: also opens for a new user whose helper is too old", async () => {
+  const ff = fakeFirefox();
+  ff.helper = (port) => port.say({ percentage: 50, is_charging: false });
+  await ff.startBackground("install");
+  assert.deepStrictEqual(ff.tabs, ["moz-extension://fake/setup.html"]);
+});
+
+test("quiet retries (the open setup page) find a new helper within seconds, without slowing the checks, flashing or piling up", async () => {
+  const quiet = async (ff, times) => { for (let i = 0; i < times; i++) { ff.message({ type: "retry", quiet: true }); await ff.advance(3000); } };
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  await ff.startBackground();
+  await quiet(ff, 20);
+  assert.strictEqual(ff.alarm.periodInMinutes, 1, "not counted as failures");
+  ff.helper = () => {}; // starts, says nothing: left alone for its first seconds
+  const starts = ff.ports.length;
+  await quiet(ff, 3);
+  assert.strictEqual(ff.ports.length, starts + 1);
+  ff.helper = (port) => port.say(reading(50));
+  await quiet(ff, 2);
+  assert.strictEqual(ff.storage.session.view.kind, "battery");
+  const running = ff.ports.length;
+  await quiet(ff, 5);
+  assert.strictEqual(ff.ports.length, running, "a working helper is left alone");
+  assert.ok(ff.ports.slice(0, -1).every((p) => p.closed || p.error), "one at a time");
+
+  const old = fakeFirefox({ local: { settings: settings() } });
+  old.helper = (port) => setImmediate(() => port.say({ v: 0 }));
+  await old.startBackground();
+  const titles = new Set(), n = old.ports.length;
+  for (let i = 0; i < 10; i++) { old.message({ type: "retry", quiet: true }); titles.add(old.button.title); await old.advance(3000); titles.add(old.button.title); }
+  assert.strictEqual(titles.size, 1, "the view stays while it looks");
+  assert.ok(old.ports.length - n <= 4, `not restarted every time (${old.ports.length - n})`);
+});

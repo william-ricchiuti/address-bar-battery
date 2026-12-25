@@ -433,13 +433,13 @@ function render(view) {
   maybeOpenSetup();
 }
 
-// Right after installation, if the helper is missing, open the setup page
+// Right after installation, if the helper is missing or too old, open the setup page
 // once: otherwise a new user just sees a "?" button and nothing else.
 let justInstalled = false;
 function maybeOpenSetup() {
   if (!justInstalled || !lastView) return;
   justInstalled = false;
-  if (lastView.kind === "no-host") browser.tabs.create({ url: browser.runtime.getURL("setup.html") });
+  if (lastView.kind === "no-host" || lastView.kind === "old-helper") browser.tabs.create({ url: browser.runtime.getURL("setup.html") });
 }
 
 // ---------------------------------------------------------------------------
@@ -525,7 +525,9 @@ function noteSuccess() {
   if (wasSlow) setWatchdog(WATCHDOG_MINUTES);
 }
 
-function connect() {
+// quiet: tried on the setup page's own accord, every few seconds. A miss then
+// says nothing about the regular checks, and must not slow them down.
+function connect({ quiet = false } = {}) {
   if (port) return;
 
   let p;
@@ -533,7 +535,7 @@ function connect() {
     p = browser.runtime.connectNative(HOST_NAME);
   } catch (err) {
     console.error("Address Bar Battery: connectNative failed:", err);
-    noteFailure();
+    if (!quiet) noteFailure();
     render({ kind: "no-host" });
     return;
   }
@@ -616,11 +618,11 @@ function connect() {
       // two seconds, and after a few rounds stop showing its last reading,
       // which would otherwise sit there going stale.
       setQuickDeaths(quickDeaths + 1);
-      noteFailure();
+      if (!quiet) noteFailure();
       if (quickDeaths >= QUICK_DEATHS_BEFORE_GIVING_UP) render({ kind: "no-host" });
     } else {
       // Never heard from it: not installed, or broken.
-      noteFailure();
+      if (!quiet) noteFailure();
       render({ kind: "no-host" });
     }
   });
@@ -650,11 +652,14 @@ function dropPort() {
 // "Try again" with a helper that is running but no use: one that is too old,
 // or one that has had its time and said nothing. The user may just have
 // installed a new one, and only a new connection starts it. A helper that is
-// still within its first seconds is left alone, so pressing twice is harmless.
-function dropUselessHelper() {
+// still within its first seconds is left alone, so pressing twice is harmless;
+// a quiet retry gives an outdated one those seconds too, not to restart it
+// every time.
+function dropUselessHelper({ quiet = false } = {}) {
   if (!port) return;
-  const outdated = lastMessageAt > 0 && lastView && lastView.kind === "old-helper";
-  const silent = lastMessageAt === 0 && Date.now() - connectedAt >= FIRST_MESSAGE_MS;
+  const hadItsTime = Date.now() - connectedAt >= FIRST_MESSAGE_MS;
+  const outdated = lastMessageAt > 0 && lastView && lastView.kind === "old-helper" && (hadItsTime || !quiet);
+  const silent = lastMessageAt === 0 && hadItsTime;
   if (outdated || silent) dropPort();
 }
 
@@ -674,9 +679,16 @@ browser.alarms.onAlarm.addListener((alarm) => {
 });
 
 // The popup pings on open (waking this page if needed) and on "Try again".
+// The setup page, while open and not connected, also retries by itself
+// ("quiet"): what is on screen stays until the helper has something to say.
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg || (msg.type !== "wake" && msg.type !== "retry")) return;
   ready.then(() => {
+    if (msg.type === "retry" && msg.quiet === true) {
+      dropUselessHelper({ quiet: true });
+      connect({ quiet: true });
+      return;
+    }
     if (msg.type === "retry") {
       dropUselessHelper();
       // The user says it is worth another look: judge the helper afresh.
