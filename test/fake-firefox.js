@@ -20,17 +20,21 @@ function event() {
     addListener: (f) => listeners.add(f),
     fire: (...args) => [...listeners].map((f) => f(...args)),
     get size() { return listeners.size; },
+    clear: () => listeners.clear(),
   };
 }
 
 // opts.os         "mac" (default) | "linux" | "win"
 // opts.local      what storage.local holds at the start
+// opts.rtl        true: a right-to-left Firefox
 // opts.onRequest  what happens while the permission question is open; resolves to the user's answer
 function fakeFirefox(opts = {}) {
   const ff = {
     now: 1.8e12, timers: [], paints: [], shown: [], tabs: [], ports: [], button: {},
     storage: { local: clone(opts.local) || {}, session: {} },
     theme: null, granted: opts.granted === true,
+    systemDark: true, reducedMotion: false, // what the OS says; change the first with ff.setSystemDark()
+    refuseThemes: false, // true: theme.update fails
     helper: null, // (port) => {} runs when the extension starts the helper; null: not installed
   };
   let nextTimer = 1, alarm;
@@ -51,6 +55,17 @@ function fakeFirefox(opts = {}) {
     ff.now = end;
     await ff.settle();
   };
+
+  Object.defineProperty(ff, "alarm", { get: () => alarm });
+  const darkChanged = event();
+  ff.setSystemDark = async (dark) => { ff.systemDark = dark; darkChanged.fire(); await ff.settle(); };
+  // Firefox ends the idle event page: its timers, listeners and helper go; storage, alarms and the theme stay.
+  ff.suspend = () => {
+    for (const e of [changed, message, themeUpdated, onAlarm, installed, startup, clicked, added, removed, darkChanged]) e.clear();
+    for (const p of ff.ports) p.closed = true;
+    ff.timers = [];
+  };
+  ff.browserStart = async () => { const up = ff.startBackground(); startup.fire(); await up; };
 
   const area = (name) => ({
     get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in ff.storage[name]).map((k) => [k, clone(ff.storage[name][k])])),
@@ -80,7 +95,7 @@ function fakeFirefox(opts = {}) {
 
   const browser = {
     storage: { local: area("local"), session: area("session"), onChanged: changed },
-    i18n: { getMessage: () => "ltr" },
+    i18n: { getMessage: () => (opts.rtl ? "rtl" : "ltr") },
     action: {
       setIcon: async (o) => { ff.button.icon = o.path; }, setTitle: async (o) => { ff.button.title = o.title; },
       setBadgeText: async (o) => { ff.button.badge = o.text; },
@@ -88,7 +103,7 @@ function fakeFirefox(opts = {}) {
     },
     theme: {
       onUpdated: themeUpdated,
-      update: async (t) => { ff.theme = clone(t); ff.paints.push(clone(t)); setImmediate(() => themeUpdated.fire({ theme: t })); },
+      update: async (t) => { if (ff.refuseThemes) throw new Error("refused"); ff.theme = clone(t); ff.paints.push(clone(t)); setImmediate(() => themeUpdated.fire({ theme: t })); },
       reset: async () => { if (ff.theme) setImmediate(() => themeUpdated.fire({ theme: {} })); ff.theme = null; },
       getCurrent: async () => clone(ff.theme) || { colors: null },
     },
@@ -131,7 +146,10 @@ function fakeFirefox(opts = {}) {
     }
     const context = vm.createContext({
       browser, btoa, Date: FakeDate, console: { log() {}, info() {}, warn() {}, error() {} },
-      matchMedia: (q) => ({ matches: q.includes("color-scheme: dark"), addEventListener() {} }),
+      matchMedia: (q) => ({
+        matches: q.includes("color-scheme: dark") ? ff.systemDark : ff.reducedMotion,
+        addEventListener: (_type, f) => { if (q.includes("color-scheme: dark")) darkChanged.addListener(f); },
+      }),
       setTimeout: (fn, ms = 0) => { ff.timers.push({ id: nextTimer, at: ff.now + ms, fn }); return nextTimer++; },
       clearTimeout: (id) => { ff.timers = ff.timers.filter((t) => t.id !== id); },
       ...globals,
@@ -165,7 +183,7 @@ function fakeFirefox(opts = {}) {
     for (const m of html.matchAll(/<input[^>]*\sname="(\w+)"/g)) controls[m[1]] ||= Object.assign(element(), { name: m[1] });
     if (byId.settings) byId.settings.elements = controls;
     const document = { getElementById: (id) => byId[id] || null, documentElement: element(), createElement: () => element() };
-    ff.page(["theme-colors.js", "setup-help.js", `${name}.js`], { document, navigator: {} });
+    ff.page(["theme-colors.js", "setup-help.js", `${name}.js`], { document, navigator: { clipboard: { writeText: async (t) => { ff.clipboard = t; } } } });
     await ff.settle();
     return {
       $: (id) => byId[id], form: controls, root: document.documentElement,
