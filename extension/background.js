@@ -481,6 +481,7 @@ const ready = Promise.all([
   browser.storage.local.get("settings"),
 ])
   .then(([session, local]) => {
+    settings = Colors.normalizeSettings(local.settings); // first: what follows depends on them
     if (session.painted) painted = session.painted;
     else bootRepaintPending = true; // nothing painted yet this browser session
     if (session.view) lastView = session.view;
@@ -493,7 +494,6 @@ const ready = Promise.all([
     if (Number.isInteger(session.failures)) failures = session.failures;
     if (Number.isInteger(session.quickDeaths)) quickDeaths = session.quickDeaths;
     if (session.notified && typeof session.notified === "object") notified = session.notified;
-    settings = Colors.normalizeSettings(local.settings);
   })
   .catch(() => {});
 

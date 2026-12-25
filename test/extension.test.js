@@ -617,3 +617,13 @@ test("just after a browser start a theme that keeps coming back is the user's ch
   assert.strictEqual(ff.storage.local.settings.enabled, false);
   assert.strictEqual(ff.theme.colors.frame, "#123456");
 });
+
+test("a woken page with a fixed appearance does not take Firefox's light or dark for the system's", async () => {
+  const ff = await running(reading(70, { dark: false }), { local: { appearance: "dark" } });
+  ff.suspend();
+  ff.helper = (port) => port.say(reading(70, { dark: false }));
+  await ff.startBackground(); // systemDark is true: what the page sees under our own dark theme
+  const popup = await ff.open("popup");
+  await popup.change("appearance", "auto");
+  assert.strictEqual(ff.theme.colors.frame, themeFor(reading(70, { dark: false }), settings()).frame, "the helper's word counts until our system-following theme is on");
+});
