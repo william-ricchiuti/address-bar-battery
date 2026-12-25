@@ -653,8 +653,10 @@
     };
     let gauge = null;
     if (gaugeOn) {
+      // Asked of the exact percentage: 29% is drawn with the 30% image, whose
+      // rail is blue for "charging", while the strip is still amber.
       gauge = { level: quantize(state.percentage), empty: B.frame };
-      theme.images = { additional_backgrounds: [gaugeFile(dark, gauge.level, !!(opts && opts.rtl), { palette: settings.palette, charging: kind === "charging" })] };
+      theme.images = { additional_backgrounds: [gaugeFile(dark, gauge.level, !!(opts && opts.rtl), { palette: settings.palette, charging: charging && state.percentage >= CHARGING_BLUE_FROM })] };
       // Keep the image on the top toolbars. Otherwise Firefox 157+ stretches
       // it over the whole window, where it shows through the vertical-tabs
       // sidebar as a stripe. Older versions ignore the property.

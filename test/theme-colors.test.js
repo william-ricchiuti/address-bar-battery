@@ -467,3 +467,9 @@ test("Address bar style: the field stands out more at 10% than at 20%", () => {
     assert.ok(apart(10) > apart(20), `${palette}/${dark ? "dark" : "light"}: ${apart(10).toFixed(3)} at 10%, ${apart(20).toFixed(3)} at 20%`);
   }
 });
+
+test("gauge: charging below the blue threshold uses the level's colour for the rail too", () => {
+  const image = (p) => C.buildTheme(state(p, "charging"), null).theme.images.additional_backgrounds[0];
+  assert.strictEqual(image(29), "gauge/r9-30.svg", "drawn with the 30% image, but not with its blue rail");
+  assert.strictEqual(image(30), "gauge/r9-30.svg#h");
+});
