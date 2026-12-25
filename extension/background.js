@@ -254,12 +254,26 @@ async function rememberBase() {
 async function checkBase() {
   if (foreignPending) return;
   foreignPending = true;
-  const current = await currentTheme();
-  foreignPending = false;
+  // Only the clear case counts, because a wrong pause is worse than a repaint:
+  // there was no theme with colours of its own, now there is one, it is still
+  // there a moment later, and Firefox is not just starting (it applies themes
+  // of its own accord then).
   const { base } = painted;
+  const seen = async () => {
+    const current = await currentTheme();
+    return current && current.colors && !isOurFrame(current.colors.frame) ? JSON.stringify(current.colors) : null;
+  };
+  const starting = browserStartedAt && Date.now() - browserStartedAt < STARTUP_GRACE_MS;
+  let chosen = false;
+  if (base === "null" && !starting) {
+    const first = await seen();
+    if (first) {
+      await new Promise((r) => setTimeout(r, 600));
+      chosen = (await seen()) === first;
+    }
+  }
+  foreignPending = false;
   delete painted.base;
-  const chosen = base !== undefined && current && current.colors &&
-    JSON.stringify(current.colors) !== base && !isOurFrame(current.colors.frame);
   if (chosen && settings.enabled) pauseForOtherTheme();
   painted.viewKey = null;
   if (lastView) render(lastView);
@@ -462,6 +476,7 @@ const staleAfterMs = (hb) => hb * 2000 + STALE_GRACE_MS;
 
 let port = null;
 let connectedAt = 0;    // when the current port was opened
+let openedQuietly = false; // by the setup page's own look, not by a user or the watchdog
 let lastMessageAt = 0;  // when the current port last sent a valid message
 let heartbeat = null;   // the current helper's "hb", or null
 let showHeld = () => {}; // shows the reading held back from a suspect helper (see quickDeaths)
@@ -503,8 +518,11 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (settings.enabled) browser.storage.local.remove("pausedBy").catch(() => {});
   // Switched on by hand: paint, whatever theme is there now.
   const before = changes.settings.oldValue;
-  if (settings.enabled && before && before.enabled === false) delete painted.base;
-  if (lastView) render(lastView);
+  const switchedOn = settings.enabled && before && before.enabled === false;
+  ready.then(() => { // the change may have woken this page
+    if (switchedOn) delete painted.base;
+    if (lastView) render(lastView);
+  });
 });
 
 function setWatchdog(minutes) {
@@ -544,6 +562,7 @@ function connect({ quiet = false } = {}) {
   heartbeat = null;
   const openedAt = Date.now();
   connectedAt = openedAt;
+  openedQuietly = quiet;
   let gotMessage = false;
   let held = null;      // latest reading from a helper we do not trust yet
   showHeld = () => {
@@ -554,8 +573,10 @@ function connect({ quiet = false } = {}) {
   // A helper that speaks and stays connected this long is healthy again. Not
   // sooner: one that sends a reading and dies some seconds later, every time,
   // would otherwise look like a success at every start.
-  const stableTimer = setTimeout(() => {
-    if (port !== p || !gotMessage) return;
+  // Counted from its first message: a slow starter has to be able to pass too.
+  let stableTimer = null;
+  const startStableTimer = () => setTimeout(() => {
+    if (port !== p) return;
     setQuickDeaths(0);
     noteSuccess();
     showHeld();
@@ -577,6 +598,7 @@ function connect({ quiet = false } = {}) {
       return;
     }
     const view = parsed.view;
+    if (!gotMessage) stableTimer = startStableTimer();
     gotMessage = true;
     lastMessageAt = Date.now();
     heartbeat = view.kind === "battery" && view.state.hb ? view.state.hb : heartbeat;
@@ -652,14 +674,17 @@ function dropPort() {
 // "Try again" with a helper that is running but no use: one that is too old,
 // or one that has had its time and said nothing. The user may just have
 // installed a new one, and only a new connection starts it. A helper that is
-// still within its first seconds is left alone, so pressing twice is harmless;
-// a quiet retry gives an outdated one those seconds too, not to restart it
-// every time.
+// still within its first seconds is left alone, so pressing twice is harmless
+// (unless the setup page had just started it by itself: a press then counts).
+// A quiet retry gives an outdated one those seconds too, not to restart it
+// every time, and a silent one a full minute: a slow computer may need more
+// than a few seconds for the first reading.
 function dropUselessHelper({ quiet = false } = {}) {
   if (!port) return;
   const hadItsTime = Date.now() - connectedAt >= FIRST_MESSAGE_MS;
   const outdated = lastMessageAt > 0 && lastView && lastView.kind === "old-helper" && (hadItsTime || !quiet);
-  const silent = lastMessageAt === 0 && hadItsTime;
+  const silent = lastMessageAt === 0 &&
+    (quiet ? Date.now() - connectedAt >= SILENT_RESTART_MS : hadItsTime || openedQuietly);
   if (outdated || silent) dropPort();
 }
 

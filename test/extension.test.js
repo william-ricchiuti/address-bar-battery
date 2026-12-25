@@ -544,7 +544,8 @@ test("a helper that never says anything is restarted by the regular check, not i
 test("a theme chosen while the helper is away is left alone when it comes back; the one the user always had is not a choice", async () => {
   for (const [name, had, chooses, enabled] of [
     ["chosen meanwhile", null, true, false], ["no other theme", null, false, true],
-    ["had one all along", { colors: { frame: "#abcdef" } }, false, true], ["had one, chose another", { colors: { frame: "#abcdef" } }, true, false],
+    ["had one all along", { colors: { frame: "#abcdef" } }, false, true], // Firefox may change a theme by itself (an update of it), so that is not taken for a choice.
+    ["had one, now another", { colors: { frame: "#abcdef" } }, true, true],
   ]) {
     const ff = await running(reading(70));
     ff.userTheme = had;
@@ -556,6 +557,7 @@ test("a theme chosen while the helper is away is left alone when it comes back; 
     if (chooses) await ff.chooseTheme();
     ff.helper = (port) => port.say(reading(69));
     await ff.watchdog();
+    await ff.advance(1000);
     assert.strictEqual(ff.storage.local.settings.enabled, enabled, name);
     assert.strictEqual(ff.theme.colors.frame, enabled ? themeFor(reading(69), settings()).frame : "#123456", name);
     assert.strictEqual(ff.button.badge, "69", name);
@@ -563,6 +565,47 @@ test("a theme chosen while the helper is away is left alone when it comes back; 
     await (await ff.open("popup")).click("resume");
     assert.strictEqual(ff.theme.colors.frame, themeFor(reading(69), settings()).frame, `${name}: Resume paints`);
   }
+});
+
+test("a theme Firefox applies late while starting, with the helper away for a moment, is not a choice", async () => {
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  ff.helper = (port) => port.say(reading(70));
+  await ff.startBackground();
+  ff.browserStart();
+  await ff.settle();
+  ff.helper = null;
+  ff.ports.at(-1).onDisconnect.fire(ff.ports.at(-1));
+  await ff.advance(3000);
+  ff.theme = { colors: { frame: "#123456" } };
+  ff.helper = (port) => port.say(reading(69));
+  await ff.watchdog();
+  await ff.advance(1000);
+  assert.strictEqual(ff.storage.local.settings.enabled, true);
+});
+
+test("a slow computer: a helper that needs ten seconds connects at the first try, also with the setup page open", async () => {
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  ff.helper = () => {};
+  await ff.startBackground();
+  for (let i = 0; i < 4; i++) { ff.message({ type: "retry", quiet: true }); await ff.advance(2500); }
+  assert.strictEqual(ff.ports.length, 1);
+  ff.ports[0].say(reading(50));
+  await ff.settle();
+  assert.strictEqual(ff.storage.session.view.kind, "battery");
+});
+
+test("after a crash loop, a helper that starts slowly but stays up is believed again", async () => {
+  const ff = await running(reading(50));
+  ff.storage.session.quickDeaths = 3; ff.storage.session.failures = 5;
+  ff.suspend();
+  ff.helper = () => {};
+  await ff.startBackground();
+  await ff.advance(35000); // longer than the time it has to stay up
+  const port = ff.ports.at(-1);
+  port.say(reading(44));
+  await ff.advance(31000);
+  assert.strictEqual(ff.storage.session.view.state.percentage, 44);
+  assert.strictEqual(ff.storage.session.failures, 0);
 });
 
 test("a new user who picks a theme before installing the helper is not paused", async () => {
@@ -641,12 +684,13 @@ test("quiet retries (the open setup page) find a new helper within seconds, with
   await ff.startBackground();
   await quiet(ff, 20);
   assert.strictEqual(ff.alarm.periodInMinutes, 1, "not counted as failures");
-  ff.helper = () => {}; // starts, says nothing: left alone for its first seconds
+  ff.helper = () => {}; // starts, says nothing: left alone for its first minute
   const starts = ff.ports.length;
-  await quiet(ff, 3);
+  await quiet(ff, 18);
   assert.strictEqual(ff.ports.length, starts + 1);
   ff.helper = (port) => port.say(reading(50));
-  await quiet(ff, 2);
+  ff.message({ type: "retry" }); // a press counts at once
+  await ff.settle();
   assert.strictEqual(ff.storage.session.view.kind, "battery");
   const running = ff.ports.length;
   await quiet(ff, 5);

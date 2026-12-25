@@ -153,6 +153,7 @@ $("check").addEventListener("click", () => {
   // A missing helper produces no change to react to, so look again shortly.
   checking = setTimeout(async () => {
     await readView();
+    $("result").textContent = "";
     if (isConnected()) return;
     failedChecks += 1;
     const stuck = failedChecks >= 2;
