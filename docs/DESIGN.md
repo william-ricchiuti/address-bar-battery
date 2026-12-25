@@ -2,6 +2,14 @@
 
 Design notes for anyone changing the code: how the parts talk, what Firefox allows, what was tried and dropped, and what has never been tested. Releasing is in [RELEASING.md](RELEASING.md); the settings are in [SETTINGS.md](SETTINGS.md).
 
+In short:
+
+- A small helper script reads the battery and sends it to the extension. Firefox gives extensions no other way.
+- The extension turns each reading into a Firefox theme. One file, `theme-colors.js`, decides every colour.
+- The lower the battery, or the less time left, the stronger and redder the colour. The number always shows the real level.
+- With no reading it can trust, it paints nothing. When you choose another theme, it steps aside.
+- Tests drive a real Firefox on Linux and macOS. Windows and real Linux laptops are still untested.
+
 ## The parts
 
 | Part | What it does |
@@ -26,18 +34,19 @@ Two names are left from when this was called Battery Theme, and may not change, 
    `minutes_remaining` and `dark` may be `null`. A machine with no battery sends `has_battery:false` and `percentage:null`. `hb` (heartbeat seconds, added in 2.0) is an addition within v1: older extensions ignore it, and older helpers without it are never treated as stuck. Later versions may only add fields. Every message goes through `normalizeMessage` (`theme-colors.js`) into a fixed shape first.
 3. **Extension** connects with `connectNative` and paints with `theme.update`. Views: battery (themed), no battery ("-" on the button, user's own theme), helper not connected ("?"), helper too old ("!"). It never paints a made-up level.
 4. **Popup** reads the current view from `storage.session.view` (published by the background on every render) and writes `storage.local.settings`.
-5. **Theme manners**: a theme change that is not ours (checked with `theme.getCurrent()`, not only the event counter) pauses the extension (`settings.enabled = false`, `pausedBy: "theme"` in `storage.local`) without touching the other theme; the popup offers Resume. Within 15 s of a browser start (`runtime.onStartup`) a foreign change is instead painted over, because Firefox re-applies its default theme then. **Restoration limit (Firefox):** when our theme is removed (pause = `theme.reset()`, or the add-on disabled), Firefox shows its default look, not a colour theme the user had selected; that theme stays selected and comes back exactly when chosen again (off and on in Add-ons and Themes). Seen on Firefox 153 ESR and 162, macOS and Linux, with the built-in Alpenglow theme (current Firefox draws its Light and Dark themes natively, so they have no colours to lose). Restoring it automatically would need the `management` permission, which this add-on does not take. End-to-end tested as such.
-6. **Lifecycle**: MV3 event page. A 1-minute `watchdog` alarm reconnects after a helper failure (5 minutes after 5 failures in a row). What is painted is kept in `storage.session`, so a wake-up does not repaint an unchanged theme.
+5. **Theme manners**: a theme change that is not ours (checked with `theme.getCurrent()`, not only the event counter) pauses the extension, also while the helper is disconnected, (`settings.enabled = false`, `pausedBy: "theme"` in `storage.local`) without touching the other theme; the popup offers Resume. Within 15 s of a browser start (`runtime.onStartup`) a foreign change is instead painted over, because Firefox re-applies its default theme then. **Restoration limit (Firefox):** when our theme is removed (pause = `theme.reset()`, or the add-on disabled), Firefox shows its default look, not a colour theme the user had selected; that theme stays selected and comes back exactly when chosen again (off and on in Add-ons and Themes). Seen on Firefox 153 ESR and 162, macOS and Linux, with the built-in Alpenglow theme (current Firefox draws its Light and Dark themes natively, so they have no colours to lose). Restoring it automatically would need the `management` permission, which this add-on does not take. End-to-end tested as such.
+6. **Lifecycle**: MV3 event page. A 1-minute `watchdog` alarm reconnects after a helper failure (every 5 minutes after 5 failures in a row) and restarts a helper that never spoke. The failure count goes back to zero only after a stable connection (30 s), not at the first message. What is painted is kept in `storage.session`, so a wake-up does not repaint an unchanged theme.
 
 ### Helper failure handling (all covered by end-to-end tests)
 
 - Missing, exits at once, or sends garbage: "not connected".
-- **Starts but never sends anything**: "not connected" after 8 seconds (`FIRST_MESSAGE_MS`).
-- Sends a reading then dies within 30s, three times in a row: treated as missing; its next readings are held 5s before being trusted.
+- **Starts but never sends anything**: "not connected" after 8 seconds (`FIRST_MESSAGE_MS`); the watchdog then restarts it.
+- Sends a reading then dies within 30s, three times in a row: treated as missing; from then on the helper must stay up 30s before its readings are believed.
 - `v` below `MIN_HELPER_VERSION`, or the pre-protocol `{percentage, is_charging}` shape: "update the helper" notice.
 - Invalid readings (no integer `v`, percentage out of range or not an integer, non-boolean flags) are ignored and the last good theme stays. Extra fields are dropped; a bad estimate becomes `null`; `charging` implies `on_ac`, and `charged` needs mains and never comes with `charging`.
 - **Stuck helper** (sent `hb`, then silent for more than two heartbeats plus 30s): restarted. Its last reading stays until the new helper speaks; a silent new helper shows "not connected" after 8s. Checked by a timer and by the watchdog alarm.
 - **Try again** (popup and setup page) replaces a helper that is running but no use: one that is too old, or that has said nothing for 8 seconds. Only a new connection starts a newly installed helper.
+- **Setup page**: while it is visible and nothing is connected, it asks again every 3s, so a new helper is noticed without a click.
 - A theme that Firefox fails to apply is not recorded as painted, so the next reading paints again.
 
 ## The gauge
@@ -71,10 +80,10 @@ With Appearance on "Match system" the theme is applied with `color_scheme: "syst
 All in `extension/theme-colors.js`; `preview.html` shows every state.
 
 - **Three styles** (`settings.style`): `tank` (Address bar; seeded for fresh installs with the badge on) keeps chrome neutral and tints the address field; `vivid` (Gauge; default for existing users) shows colour at every level with the tab-strip fill; `alert` (Alert only) stays neutral until low. Retired values map to the nearest kept style in `normalizeSettings`: `subtle` (1.9.0 Quiet until low) -> `alert`, `ambient` (prototype only) -> `tank`.
-- **The address field** (Address bar style) blends more of the colour in as urgency rises, so it stands out most when the battery is low. Its own test measures the difference between field and toolbar at every level.
+- **The address field** (Address bar style) blends more of the colour in as urgency rises (0.30 + 0.42 × urgency, at normal strength), so it stands out most when the battery is low. Its own test measures the difference between field and toolbar at every level.
 - **Repaints**: `themeKey` holds everything the paint depends on, the level included, in steps of 2%, and in finer steps of urgency between 50% and 10%. The popup has its own neutral surfaces (`panel`), because the theme's low-battery colours are too strong to read settings on.
 - **Urgency** rises 0 to 1 between 50% and 10% and drives both hue and how much surface is tinted.
-- **Charging is blue from 30%.** Below that, and whenever plugged in but not charging (a charge limit, a weak charger), the colour is the actual level's: 5% on a charger is still red and urgent. Fully charged uses the full colour. Little time left (60 / 30 minutes) and Low Power Mode raise urgency on battery. Same in every style (`test/semantics.test.js`); charging at 99%+ reads "Finishing charge".
+- **Charging is blue from 30%.** Below that, and whenever plugged in but not charging (a charge limit, a weak charger), the colour is the actual level's: 5% on a charger is still red and urgent. Fully charged uses the full colour. On battery, Low Power Mode raises urgency, and so does little time left: from 90 down to 30 minutes both the strength and the hue move smoothly towards orange and red. The gauge and the number still show the real level. Same in every style (`test/semantics.test.js`); charging at 99%+ reads "Finishing charge".
 - **OKLCH/OKLab** stops and blending. **WCAG-measured** text (4.5:1) and icons (3:1).
 - **Flash** at 20% and 10% (`settings.motion`), skipped under the OS reduce-motion setting.
 - **Settings** in `storage.local.settings`: `palette` (`classic` | `cvd`), `intensity` (0-2), `appearance` (`auto` | `dark` | `light`), `badge`, `enabled`, `gauge`, `style`, `motion`, `notify`. Everything is run through `normalizeSettings`, so an unknown or retired value falls back to a valid one.
@@ -90,9 +99,10 @@ All in `extension/theme-colors.js`; `preview.html` shows every state.
 | Low power | yes | `powerprofilesctl` | Battery Saver |
 | Run for real | yes, on a MacBook | under real Linux Firefox in Docker, fake battery | **never** |
 
-- **Linux**: several batteries are weighted by capacity; an empty bay (`present=0`) is skipped. Time left comes from a running average of the draw, and is left out for the first 30 seconds, because one reading jumps about. Peripheral batteries are skipped by `scope=Device`, or by driver name when `scope` is missing (`hid-*`, `hidpp_battery_*`, `wacom_*`, game controllers). A `type=UPS` supply is not a battery. The poll waits with a shell builtin, not a `sleep` process.
+- **Linux**: several batteries are weighted by capacity; an empty bay (`present=0`) is skipped. Time left comes from a running average of the draw, and is left out for the first 30 seconds, because one reading jumps about. Peripheral batteries are skipped by `scope=Device`, or by driver name when `scope` is missing (`hid-*`, `hidpp_battery_*`, `wacom_*`, game controllers). A `type=UPS` supply is not a battery. The poll waits with a shell builtin, not a `sleep` process. `on_ac` comes from the charger entries; only when none is readable is it inferred from the battery's own status.
 - **Flatpak Firefox** starts the helper inside its sandbox from `~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts/`; `install.sh` puts a second copy there when it finds one. No sandbox permission is changed. Run for real with Flathub Firefox 160 in Docker.
-- **Installers (macOS/Linux)** write each file to a temporary file in the same folder and rename it into place (no write through a symlink, and a running helper keeps its own copy). They replace only files this project installed (a plain file with the helper's marker or the manifest's name), refuse links and look-alikes, and run the installed helper once as a check. Uninstallers remove only our own files.
+- **Optional tools** (light/dark, low power) run with a 2 s limit, so one that hangs cannot stop the readings.
+- **Installers (macOS/Linux)** refuse `sudo`, because it would install for the wrong user. They write each file to a temporary file in the same folder and rename it into place (no write through a symlink, and a running helper keeps its own copy). They replace only files this project installed (a plain file with the helper's marker or the manifest's name), refuse links and look-alikes, and run the installed helper once as a check. Uninstallers remove only our own files.
 - **Snap Firefox** cannot start a helper itself; the desktop portal starts it from the regular location. `install.sh` only prints guidance. Not tested: snapd would not run in Docker.
 - **Windows**: a failed read is no longer reported as "no battery"; after five in a row the helper exits so the extension shows "not connected". `charged` means 100%, on mains, not charging. The manifest uses a path relative to itself. Logic is tested under PowerShell 7 on Linux; nothing has run on Windows.
 - **macOS UPS**: a desktop on a UPS reports no battery (tested against canned `pmset` output).
@@ -150,7 +160,7 @@ Measured on a MacBook at 1.9.0, not since: the macOS helper used 0.21 CPU-second
 
 A steady battery repaints nothing; a change costs at most one repaint per 1%, plus the flash at 20% and 10%.
 
-## Full-screen notifications
+## Low-battery notifications
 
 Optional, off by default; the `notifications` permission is requested only from the popup when the user picks a mode. The choice is saved before Firefox asks, because the permission question closes the popup; if the answer is no, it goes back to off (or, if the popup is gone by then, stays saved without effect and the popup shows Off). The decision is `notifyStep` in `theme-colors.js` (pure, tested in `test/notifications.test.js`); `background.js` only shows the notification and keeps the record in `storage.session.notified`.
 
