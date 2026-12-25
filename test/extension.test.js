@@ -288,8 +288,9 @@ test("a helper that keeps crashing: its reading is withdrawn after three rounds,
   await ff.watchdog();
   assert.strictEqual(ff.storage.session.view.kind, "no-host", "not believed at once");
   await ff.advance(6000);
-  assert.strictEqual(ff.storage.session.view.kind, "battery", "believed after staying up");
+  assert.strictEqual(ff.storage.session.view.kind, "no-host", "nor after a few seconds");
   await ff.advance(30000);
+  assert.strictEqual(ff.storage.session.view.kind, "battery", "believed after staying up");
   assert.strictEqual(ff.storage.session.quickDeaths, 0, "healthy again");
 });
 
@@ -302,8 +303,9 @@ test("no helper: checks slow down after five failures and speed up again once it
   assert.strictEqual(ff.alarm.periodInMinutes, 5);
   ff.helper = (port) => port.say(reading(50));
   await ff.watchdog();
-  assert.strictEqual(ff.storage.session.view.kind, "battery");
-  assert.strictEqual(ff.alarm.periodInMinutes, 1);
+  assert.strictEqual(ff.storage.session.view.kind, "battery", "shown at once");
+  await ff.advance(31000);
+  assert.strictEqual(ff.alarm.periodInMinutes, 1, "once it has stayed up");
 });
 
 test("a helper that dies after working for a while is back in seconds, with the reading kept meanwhile", async () => {
@@ -497,4 +499,44 @@ test("an estimate that wobbles by a few minutes repaints nothing; a real change 
   await ff.settle();
   assert.strictEqual(ff.paints.length, before + 1);
   assert.deepStrictEqual(ff.theme.colors, themeFor(reading(80, { minutes_remaining: 45 }), settings()));
+});
+
+test("a helper that dies some seconds after every start does not flap the theme, and is tried less and less", async () => {
+  const ff = await running(reading(50));
+  const round = async () => { await ff.advance(10000); const p = ff.ports.at(-1); if (!p.closed) { p.closed = true; p.onDisconnect.fire(p); } await ff.advance(50000); await ff.watchdog(); };
+  for (let i = 0; i < 3; i++) await round();
+  assert.strictEqual(ff.storage.session.view.kind, "no-host");
+  const before = ff.paints.length;
+  for (let i = 0; i < 4; i++) await round();
+  assert.strictEqual(ff.paints.length, before, "not painted again between crashes");
+  assert.strictEqual(ff.alarm.periodInMinutes, 5, "the checks slow down");
+
+  await ff.advance(10000);
+  ff.ports.at(-1).onDisconnect.fire(ff.ports.at(-1));
+  await (await ff.open("popup")).click("retry"); // a repaired helper, and the user says so
+  assert.strictEqual(ff.storage.session.view.kind, "battery", "Try again shows it at once");
+});
+
+test("a reconnect after one early crash shows its reading at once", async () => {
+  const ff = await running(reading(50));
+  await ff.advance(10000);
+  ff.ports[0].onDisconnect.fire(ff.ports[0]);
+  ff.helper = (port) => port.say(reading(48));
+  await ff.watchdog();
+  assert.strictEqual(ff.storage.session.view.state.percentage, 48);
+});
+
+test("a helper that never says anything is restarted by the regular check, not in its first minute", async () => {
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  ff.helper = () => {};
+  await ff.startBackground();
+  await ff.advance(30000);
+  await ff.watchdog();
+  assert.strictEqual(ff.ports.length, 1);
+  await ff.advance(31000);
+  ff.helper = (port) => port.say(reading(50));
+  await ff.watchdog();
+  assert.strictEqual(ff.ports.length, 2);
+  assert.strictEqual(ff.ports[0].closed, true);
+  assert.strictEqual(ff.storage.session.view.kind, "battery");
 });

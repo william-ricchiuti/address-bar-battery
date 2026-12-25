@@ -411,8 +411,8 @@ const WATCHDOG_SLOW_MINUTES = 5;   // after repeated failures (host not installe
 const FAILURES_BEFORE_SLOW = 5;
 const STABLE_MS = 30000;          // a port that lived this long counts as healthy
 const QUICK_DEATHS_BEFORE_GIVING_UP = 3;
-const HOLD_MS = 5000;             // how long a suspect helper must stay up before we trust it
 const FIRST_MESSAGE_MS = 8000;    // a helper that has said nothing by now is shown as not connected
+const SILENT_RESTART_MS = 60000;  // and one that still has not by now is restarted at the next check
 // A helper that sends a heartbeat ("hb", seconds) re-sends its reading at least
 // that often. One that misses about two heartbeats is stuck: it is restarted.
 // Helpers without "hb" (older ones) only write on change, so silence from them
@@ -424,11 +424,17 @@ let port = null;
 let connectedAt = 0;    // when the current port was opened
 let lastMessageAt = 0;  // when the current port last sent a valid message
 let heartbeat = null;   // the current helper's "hb", or null
+let showHeld = () => {}; // shows the reading held back from a suspect helper (see quickDeaths)
 let failures = 0;
 // Times in a row the helper sent a reading and then died within STABLE_MS.
 // Past the limit we stop showing its readings (they would be stale between
 // crashes) until it proves it can stay up.
 let quickDeaths = 0;
+function setQuickDeaths(n) {
+  if (quickDeaths === n) return;
+  quickDeaths = n;
+  browser.storage.session.set({ quickDeaths }).catch(() => {});
+}
 
 const ready = Promise.all([
   browser.storage.session.get(["painted", "failures", "view", "quickDeaths", "helperDark", "notified"]),
@@ -495,17 +501,19 @@ function connect() {
   connectedAt = openedAt;
   let gotMessage = false;
   let held = null;      // latest reading from a helper we do not trust yet
-  let holdTimer = null;
-
-  const setQuickDeaths = (n) => {
-    if (quickDeaths === n) return;
-    quickDeaths = n;
-    browser.storage.session.set({ quickDeaths }).catch(() => {});
+  showHeld = () => {
+    if (port === p && held) render(held);
+    held = null;
   };
 
-  // A helper that stays connected this long is healthy again.
+  // A helper that speaks and stays connected this long is healthy again. Not
+  // sooner: one that sends a reading and dies some seconds later, every time,
+  // would otherwise look like a success at every start.
   const stableTimer = setTimeout(() => {
-    if (port === p) setQuickDeaths(0);
+    if (port !== p || !gotMessage) return;
+    setQuickDeaths(0);
+    noteSuccess();
+    showHeld();
   }, STABLE_MS);
 
   // A helper that starts but never sends a reading (hung, or the wrong
@@ -532,7 +540,6 @@ function connect() {
       clearTimeout(staleTimer);
       staleTimer = setTimeout(checkFresh, staleAfterMs(heartbeat) + 1000);
     }
-    noteSuccess();
     // hb is about the connection, not the reading: keep it out of the view
     // so a re-sent unchanged reading does no work at all.
     if (view.kind === "battery") delete view.state.hb;
@@ -540,15 +547,9 @@ function connect() {
       render(view);
       return;
     }
-    // The helper has been crash-looping: wait until it has stayed up a few
-    // seconds before believing it, so the theme does not flap.
+    // The helper has been crash-looping: show its latest reading only once it
+    // has stayed up (stableTimer), so the theme does not flap.
     held = view;
-    if (!holdTimer) {
-      holdTimer = setTimeout(() => {
-        holdTimer = null;
-        if (port === p && held) render(held);
-      }, HOLD_MS);
-    }
   });
 
   p.onDisconnect.addListener(() => {
@@ -556,7 +557,6 @@ function connect() {
     port = null;
     clearTimeout(staleTimer);
     clearTimeout(stableTimer);
-    clearTimeout(holdTimer);
     clearTimeout(silentTimer);
     const reason = p.error ? p.error.message : "host exited";
     console.warn("Address Bar Battery: host disconnected:", reason);
@@ -617,10 +617,14 @@ function dropUselessHelper() {
 
 // The watchdog reconnects after a host failure, revives the connection if
 // Firefox ever suspends this event page while the port is open, and restarts
-// a helper that has gone quiet past its heartbeat.
+// a helper that has gone quiet past its heartbeat or never said anything.
 browser.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== WATCHDOG_ALARM) return;
   ready.then(() => {
+    if (port && !lastMessageAt && Date.now() - connectedAt > SILENT_RESTART_MS) {
+      dropPort();
+      noteFailure();
+    }
     checkFresh();
     connect();
   });
@@ -630,7 +634,12 @@ browser.alarms.onAlarm.addListener((alarm) => {
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg || (msg.type !== "wake" && msg.type !== "retry")) return;
   ready.then(() => {
-    if (msg.type === "retry") dropUselessHelper();
+    if (msg.type === "retry") {
+      dropUselessHelper();
+      // The user says it is worth another look: judge the helper afresh.
+      setQuickDeaths(0);
+      showHeld();
+    }
     connect();
     // Firefox 140 does not deliver the prefers-color-scheme change event to
     // this page (160 does), so there an OS light/dark switch is picked up on
