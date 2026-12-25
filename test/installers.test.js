@@ -581,3 +581,19 @@ test("a commented-out import does not count as installed; a byte order mark stay
   assert.strictEqual(run(USERCHROME, bom.home, ["--uninstall"]).status, 0);
   assert.strictEqual(read(bom.file), "\ufeffa{content:'\u00e9'}\n");
 });
+
+test("tab outlines: install and uninstall leave userChrome.css as it was, byte for byte", () => {
+  const { home, chrome } = fakeHome([{ dir: "abc.default-release" }]);
+  const file = path.join(chrome("abc.default-release"), "userChrome.css");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (const text of ["a{}", "a{}\n", "\ufeffa{}", "\ufeffa{}\r\nb{}\r\n", "\n\na{}"]) {
+    fs.writeFileSync(file, text);
+    assert.strictEqual(run(USERCHROME, home).status, 0);
+    assert.strictEqual(run(USERCHROME, home, ["--uninstall"]).status, 0);
+    assert.strictEqual(fs.readFileSync(file, "utf8"), text, JSON.stringify(text));
+  }
+  fs.rmSync(file); // made by the installer: gone again afterwards
+  run(USERCHROME, home);
+  run(USERCHROME, home, ["--uninstall"]);
+  assert.ok(!fs.existsSync(file));
+});

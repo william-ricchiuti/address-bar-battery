@@ -151,10 +151,13 @@ fi
 #   active  succeeds if the file imports battery-theme.css (not commented out)
 #   ours    succeeds if one of the lines is an import this project gave out:
 #           the current one, the older one, or the bare line in the manual steps
-#   strip   prints the file without those lines
+#   strip   prints the file without those lines, otherwise byte for byte
 # LC_ALL=C: plain bytes, so a file in any encoding passes through unchanged.
 css() {
-    LC_ALL=C awk -v task="$1" '
+    local eol=1
+    [ -z "$(tail -c 1 "$2")" ] || eol=0
+    LC_ALL=C awk -v task="$1" -v eol="$eol" '
+        function put(s) { printf "%s%s", (n++ ? "\n" : ""), s }
         # The line without its comments; "inside" carries over to the next line.
         function code(s,   out, i) {
             out = ""
@@ -176,10 +179,10 @@ css() {
                 bare == "@import \"battery-theme.css\"; /* Address Bar Battery */" ||
                 bare == "@import \"battery-theme.css\"; /* Battery Theme */")
             if (code(line) ~ /@import[ \t]*(url\([ \t]*)?["\047]?(\.\/)?battery-theme\.css/) active = 1
-            if (mine) { ours = 1; if (task == "strip") printf "%s", mark }
-            else if (task == "strip") print mark line
+            if (mine) { ours = 1; if (mark != "") bom = mark }
+            else if (task == "strip") { put(bom mark line); bom = "" }
         }
-        END { if (task == "active") exit !active; if (task == "ours") exit !ours }
+        END { if (task == "strip") printf "%s%s", bom, (n && eol ? "\n" : ""); if (task == "active") exit !active; if (task == "ours") exit !ours }
     ' "$2"
 }
 
@@ -235,7 +238,14 @@ if [ "$action" = uninstall ]; then
         fi
     elif [ -f "$USER_CHROME" ] && css ours "$USER_CHROME"; then
         backup_user_chrome
-        css strip "$USER_CHROME" | write_user_chrome
+        rest="$(mktemp "${TMPDIR:-/tmp}/battery-theme-css.XXXXXX")"
+        css strip "$USER_CHROME" > "$rest" || { rm -f "$rest"; echo "Could not read $USER_CHROME" >&2; exit 1; }
+        if [ ! -s "$rest" ] && [ ! -L "$USER_CHROME" ]; then
+            rm -f "$USER_CHROME" # it held nothing but our line
+        else
+            write_user_chrome < "$rest"
+        fi
+        rm -f "$rest"
         echo "Removed the Address Bar Battery @import from userChrome.css"
     fi
     if [ -f "$USER_CHROME" ] && css active "$USER_CHROME"; then
