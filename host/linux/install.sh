@@ -30,24 +30,20 @@ if [ "$(id -u)" = 0 ] && [ "${SUDO_USER:-root}" != root ]; then
     exit 1
 fi
 
-# data_home: where per-user program data goes. XDG_DATA_HOME counts only when it
-# is an absolute path (the specification says to ignore any other), and not when
-# it is the private folder of a Snap app: a terminal inside such an app (VS Code
-# from the Snap store, say) points it at ~/snap/<app>/<revision>/, which goes
-# away with an update of that app.
-data_home() {
-    case "${XDG_DATA_HOME:-}" in
-        "$HOME"/snap/*|"$HOME"/.snap/*) printf '%s\n' "$HOME/.local/share" ;;
-        /*) printf '%s\n' "$XDG_DATA_HOME" ;;
-        *) printf '%s\n' "$HOME/.local/share" ;;
-    esac
-}
-
 NAME="com.williamricchiuti.batterytheme"
 FLATPAK_APP="org.mozilla.firefox"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOST_DIR="$(data_home)/battery-theme"
+# XDG_DATA_HOME counts only when it is an absolute path (the specification says
+# to ignore any other), and not when it is the private folder of a Snap app: a
+# terminal inside such an app (VS Code from the Snap store, say) points it at
+# ~/snap/<app>/<revision>/, which goes away with an update of that app.
+case "${XDG_DATA_HOME:-}" in
+    "$HOME"/snap/*|"$HOME"/.snap/*) XDG_DATA_HOME="" ;;
+    /*) ;;
+    *) XDG_DATA_HOME="" ;;
+esac
+HOST_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/battery-theme"
 MANIFEST_DIR="$HOME/.mozilla/native-messaging-hosts"
 MANIFEST="$MANIFEST_DIR/$NAME.json"
 # Flatpak keeps per-app data in ~/.var/app/<id> (not configurable).
