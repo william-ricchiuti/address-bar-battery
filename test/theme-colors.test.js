@@ -415,3 +415,61 @@ test("time remaining and Low Power Mode raise urgency", () => {
   assert.ok(C.urgency({ ...state(35), minutes_remaining: 20 }, { style: "tank" }) >= 0.85);
   assert.ok(C.urgency({ ...state(35), low_power: true }, { style: "tank" }) > C.urgency(state(35), { style: "tank" }));
 });
+
+const withTime = (p, minutes_remaining, dark = true) => ({ ...state(p, "battery", dark), minutes_remaining });
+
+test("an estimate that moves by a minute never makes the colour jump", () => {
+  for (const style of ["tank", "vivid", "alert"]) for (const dark of [true, false]) for (const p of [80, 45]) for (let m = 1; m <= 240; m++) {
+    const [a, b] = [m, m - 1].map((x) => C.buildTheme(withTime(p, x, dark), { style }).raw);
+    for (const surface of ["toolbar", "toolbar_field", "toolbar_field_border", "frame"]) {
+      const d = distance(a[surface], b[surface]);
+      assert.ok(d < 0.035, `${style} ${p}%, ${m} to ${m - 1} min: ${surface} jumps (${d.toFixed(3)})`);
+    }
+  }
+  assert.ok(C.urgency(withTime(80, 30), null) >= 0.85, "half an hour left is urgent");
+  assert.strictEqual(C.urgency(withTime(80, 100), null), 0);
+});
+
+test("little time left turns the colour amber, then orange, at any level, and never makes it calmer", () => {
+  const hue = (p, m, palette) => lch(C.accentRgb(withTime(p, m), { palette })).h;
+  assert.ok(hue(80, 25) > 30 && hue(80, 25) < 62, `orange with 25 minutes left at 80% (${hue(80, 25).toFixed(0)})`);
+  assert.ok(hue(80, 60) > 75 && hue(80, 60) < 105, `amber with an hour left (${hue(80, 60).toFixed(0)})`);
+  assert.deepStrictEqual(C.accentRgb(withTime(80, 200), null), C.accentRgb(state(80), null), "plenty of time: the level's colour");
+  for (let p = 0; p <= 100; p += 5) for (let m = 0; m <= 200; m += 5) assert.ok(hue(p, m) <= hue(p, null) + 1, `${p}% with ${m} min is calmer than ${p}%`);
+  const { gauge } = C.buildTheme(withTime(80, 25), null);
+  assert.strictEqual(gauge.level, 80, "the gauge still shows the real level");
+  assert.deepStrictEqual(C.accentRgb({ ...state(80, "charging"), minutes_remaining: 25 }, null), C.accentRgb(state(80, "charging"), null), "time until full is not time left");
+  // Two states that share a key must look the same.
+  const seen = new Map();
+  for (const p of [80, 81, 45]) for (let m = 0; m <= 200; m++) {
+    const key = C.themeKey(withTime(p, m), null), { raw } = C.buildTheme(withTime(p, m), null);
+    const first = seen.get(key) || raw;
+    seen.set(key, first);
+    assert.ok(distance(raw.tab_selected, first.tab_selected) < 0.05 && distance(raw.frame, first.frame) < 0.05, `${p}% ${m} min: a missed repaint`);
+  }
+});
+
+test("Address bar style: the chosen suggestion in the address dropdown stands out from the rest", () => {
+  for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false]) for (const intensity of [0.5, 1, 1.5])
+    for (const kind of ["battery", "charging", "ac"]) for (let p = 0; p <= 100; p++) {
+      const { raw } = C.buildTheme(state(p, kind, dark), { style: "tank", palette, intensity });
+      const ratio = C.contrast(raw.popup_highlight, raw.toolbar_field_focus);
+      assert.ok(ratio >= 1.25, `${palette}/${dark ? "dark" : "light"}/x${intensity} ${p}% ${kind}: ${ratio.toFixed(2)}`);
+    }
+});
+
+test("Address bar style: the field stands out more at 10% than at 20%", () => {
+  for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false]) {
+    const apart = (p) => {
+      const { raw } = C.buildTheme(state(p, "battery", dark), { style: "tank", palette });
+      return distance(raw.toolbar_field, raw.toolbar);
+    };
+    assert.ok(apart(10) > apart(20), `${palette}/${dark ? "dark" : "light"}: ${apart(10).toFixed(3)} at 10%, ${apart(20).toFixed(3)} at 20%`);
+  }
+});
+
+test("gauge: charging below the blue threshold uses the level's colour for the rail too", () => {
+  const image = (p) => C.buildTheme(state(p, "charging"), null).theme.images.additional_backgrounds[0];
+  assert.strictEqual(image(29), "gauge/r9-30.svg", "drawn with the 30% image, but not with its blue rail");
+  assert.strictEqual(image(30), "gauge/r9-30.svg#h");
+});

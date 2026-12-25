@@ -24,3 +24,11 @@ test("every install command points at the same tag, none at a branch", () => {
   assert.ok(commands.length >= 8, `found ${commands.length} install commands`);
   for (const c of commands) assert.ok(c.includes(`/address-bar-battery/${TAG}/install.sh`), c);
 });
+
+test("the Windows ZIP is the one of the same tag", () => {
+  require("../extension/setup-help.js");
+  assert.strictEqual(
+    globalThis.BatteryHelp.install.win.zip,
+    `https://github.com/william-ricchiuti/address-bar-battery/archive/refs/tags/${TAG}.zip`
+  );
+});

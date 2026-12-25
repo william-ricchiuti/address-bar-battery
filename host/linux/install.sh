@@ -23,10 +23,26 @@
 set -e
 umask 022
 
+# With sudo, HOME can be root's or files end up owned by root: the wrong place
+# or the wrong owner either way.
+if [ "$(id -u)" = 0 ] && [ "${SUDO_USER:-root}" != root ]; then
+    echo "Please run this without sudo. The helper is installed for your own user only." >&2
+    exit 1
+fi
+
 NAME="com.williamricchiuti.batterytheme"
 FLATPAK_APP="org.mozilla.firefox"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# XDG_DATA_HOME counts only when it is an absolute path (the specification says
+# to ignore any other), and not when it is the private folder of a Snap app: a
+# terminal inside such an app (VS Code from the Snap store, say) points it at
+# ~/snap/<app>/<revision>/, which goes away with an update of that app.
+case "${XDG_DATA_HOME:-}" in
+    "$HOME"/snap/*|"$HOME"/.snap/*) XDG_DATA_HOME="" ;;
+    /*) ;;
+    *) XDG_DATA_HOME="" ;;
+esac
 HOST_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/battery-theme"
 MANIFEST_DIR="$HOME/.mozilla/native-messaging-hosts"
 MANIFEST="$MANIFEST_DIR/$NAME.json"
@@ -42,6 +58,14 @@ MANIFEST_MARK="\"name\": \"$NAME\""
 ours_or_absent() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     [ -f "$1" ] && [ ! -L "$1" ] && grep -qiF "$2" "$1"
+}
+
+# require_ours <file> <marker>: stops the install when someone else's file is there.
+require_ours() {
+    ours_or_absent "$1" "$2" && return 0
+    echo "Not installing: $1 already exists and was not installed by Address Bar Battery" >&2
+    echo "(or it is a link). Move it away and run this again." >&2
+    exit 1
 }
 
 # put_file <source file, or - for stdin> <destination> <mode>
@@ -86,15 +110,10 @@ self_check() {
 
 # install_host <script dir> <manifest dir>
 install_host() {
-    local script_dir="$1" manifest_dir="$2" escaped f
+    local script_dir="$1" manifest_dir="$2" escaped
     mkdir -p "$script_dir" "$manifest_dir"
-    for f in "$script_dir/battery-host.sh:$HELPER_MARK" "$manifest_dir/$NAME.json:$MANIFEST_MARK"; do
-        if ! ours_or_absent "${f%%:*}" "${f#*:}"; then
-            echo "Not installing: ${f%%:*} already exists and was not installed by Address Bar Battery" >&2
-            echo "(or it is a link). Move it away and run this again." >&2
-            exit 1
-        fi
-    done
+    require_ours "$script_dir/battery-host.sh" "$HELPER_MARK"
+    require_ours "$manifest_dir/$NAME.json" "$MANIFEST_MARK"
     put_file "$SCRIPT_DIR/battery-host.sh" "$script_dir/battery-host.sh" 755
 
     # JSON-escape the path (backslashes and double quotes).

@@ -6,7 +6,6 @@
     "lint": "web-ext lint --source-dir extension",
     "build": "web-ext build --source-dir extension --artifacts-dir web-ext-artifacts --overwrite-dest",
     "start": "web-ext run --source-dir extension",
-    "sign": "web-ext sign --source-dir extension --artifacts-dir web-ext-artifacts --channel unlisted",
     "check": "npm test && npm run lint && npm run check:zip",
     "gauge": "node tools/build-gauge.js",
     "states": "node tools/build-states.js",

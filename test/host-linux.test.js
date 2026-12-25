@@ -312,3 +312,103 @@ test("a lasting change of load takes over the estimate, however long the battery
   const last = s.messages().at(-1).minutes_remaining;
   assert.ok(last <= 100, `6 hours at 5 W, now 90 minutes at 20 W; says ${last}`);
 });
+
+test("a full battery with no charger entry still counts as plugged in", () => {
+  const s = stateFor({ BAT0: battery({ capacity: 100, status: "Full" }) });
+  assert.deepStrictEqual([s.on_ac, s.charged], [true, true]);
+});
+
+test("firmware that reports more than 100% is shown as 100, which the extension accepts", () => {
+  const s = stateFor({ BAT0: battery({ capacity: 104, status: "Full" }) });
+  assert.strictEqual(s.percentage, 100);
+});
+
+test("two batteries, one full and one in an unknown state: not called fully charged", () => {
+  const s = stateFor({
+    BAT0: battery({ capacity: 100, status: "Full" }), BAT1: battery({ capacity: 40, status: "Unknown" }),
+    AC: { type: "Mains", online: 1 },
+  });
+  assert.deepStrictEqual([s.on_ac, s.charged], [true, false]);
+});
+
+test("switching dark mode or power saver while the battery stays the same is noticed", async (t) => {
+  const e = env(sysfs({ BAT0: battery({ capacity: 60, status: "Discharging" }) }), { tools: true });
+  const s = stream(t, e.BATTERY_THEME_SYSFS, { ...e, BATTERY_THEME_POLL: "0.1" });
+  await wait(1000);
+  fs.writeFileSync(path.join(e.FAKE_DIR, "color-scheme"), "'prefer-dark'\n");
+  fs.writeFileSync(path.join(e.FAKE_DIR, "power-profile"), "power-saver\n");
+  for (let i = 0; i < 100 && !s.messages().at(-1).dark; i++) await wait(100);
+  const last = s.messages().at(-1);
+  assert.deepStrictEqual([last.dark, last.low_power], [true, true]);
+});
+
+test("a charger that reads offline wins over a battery that still says Full or Not charging", () => {
+  const off = { type: "Mains", online: 0 };
+  const full = stateFor({ BAT0: battery({ capacity: 100, status: "Full" }), AC: off });
+  assert.deepStrictEqual([full.on_ac, full.charging, full.charged], [false, false, false]);
+  const held = stateFor({ BAT0: battery({ capacity: 80, status: "Not charging" }), AC: off });
+  assert.deepStrictEqual([held.on_ac, held.charging, held.charged], [false, false, false]);
+  const usb = stateFor({ BAT0: battery({ capacity: 100, status: "Full" }), AC: off, "ucsi-1": { type: "USB", online: 0 }, "ucsi-2": { type: "USB", online: 1 } });
+  assert.deepStrictEqual([usb.on_ac, usb.charged], [true, true], "one charger online is enough");
+  const pps = stateFor({ BAT0: battery({ capacity: 80, status: "Not charging" }), "ucsi-1": { type: "USB", online: 2 } });
+  assert.strictEqual(pps.on_ac, true, "online=2 is online too");
+  const charging = stateFor({ BAT0: battery({ capacity: 80, status: "Charging" }), AC: off });
+  assert.deepStrictEqual([charging.on_ac, charging.charging], [true, true]);
+});
+
+test("a missing level is worked out from the energy figures", () => {
+  const s = stateFor({ BAT0: battery({ status: "Discharging", energy_now: 30000000, energy_full: 50000000 }) });
+  assert.strictEqual(s.percentage, 60);
+});
+
+test("two batteries, one unreadable: skipped at first, then the readable one is reported and the helper stays", async (t) => {
+  const dir = sysfs({
+    BAT0: battery({ capacity: 40, status: "Discharging", energy_now: 20000000, energy_full: 50000000 }),
+    BAT1: battery({ capacity: 80, status: "Unknown", energy_now: 40000000, energy_full: 50000000 }),
+  });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "1" });
+  await wait(700);
+  assert.deepStrictEqual(s.messages().map((m) => m.percentage), [60]);
+  for (const f of ["capacity", "energy_now"]) fs.rmSync(path.join(dir, "BAT1", f));
+  await wait(1200);
+  assert.strictEqual(s.messages().length, 1, "one skipped reading: the last one stands");
+  await wait(4000);
+  assert.deepStrictEqual(s.messages().map((m) => m.percentage), [60, 40]);
+  assert.strictEqual(s.child.exitCode, null, "still running");
+});
+
+test("a desktop tool that hangs holds nothing up and leaves no process behind", async (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bt-hang-"));
+  for (const name of ["gsettings", "powerprofilesctl"]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/bash\necho $$ >>"${bin}/pids"\nexec sleep 300\n`, { mode: 0o755 });
+  }
+  const dir = sysfs({ BAT0: battery({ capacity: 40, status: "Discharging" }) });
+  const s = stream(t, dir, { BATTERY_THEME_POLL: "1", PATH: `${bin}:/usr/bin:/bin` });
+  await wait(700);
+  assert.strictEqual(s.messages().length, 1, "the first reading does not wait");
+  const began = Date.now();
+  s.child.stdin.end();
+  assert.notStrictEqual(await within(s.exited, 4000), "timeout");
+  assert.ok(Date.now() - began < 4000);
+  await wait(200);
+  for (const pid of fs.readFileSync(path.join(bin, "pids"), "utf8").trim().split("\n")) {
+    assert.throws(() => process.kill(Number(pid), 0), `process ${pid} is gone`);
+  }
+});
+
+test("both helpers: the heartbeat goes on when the clock is set back", () => {
+  for (const system of ["linux", "mac"]) {
+    const text = fs.readFileSync(path.join(__dirname, "..", "host", system, "battery-host.sh"), "utf8");
+    const fn = text.match(/^heartbeat_due\(\) \{\n[\s\S]*?^\}/m)[0];
+    const due = (now, last) =>
+      spawnSync("/bin/bash", ["-c", `${fn}\nHEARTBEAT=60; last_sent=${last}; SECONDS=${now}; heartbeat_due`]).status === 0;
+    assert.deepStrictEqual([due(100, 90), due(150, 90), due(10, 3600), due(-3500, 100), due(-3490, -3500)],
+      [false, true, true, true, false], system);
+  }
+});
+
+test("an empty USB port does not mean the charger is out", () => {
+  const usb = { type: "USB", online: 0 };
+  assert.strictEqual(stateFor({ BAT0: battery({ capacity: 80, status: "Not charging" }), usb }).on_ac, true);
+  assert.strictEqual(stateFor({ BAT0: battery({ capacity: 100, status: "Full" }), usb }).charged, true);
+});

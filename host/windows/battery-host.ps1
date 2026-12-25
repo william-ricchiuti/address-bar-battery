@@ -266,6 +266,13 @@ function Invoke-Host {
         return 0
     }
 
+    # The first power read compiles a small C# type, which starts the C#
+    # compiler as a child process. That has to happen before the read from
+    # stdin below is started: while one is waiting on the pipe, a child that
+    # inherits it can hang as it starts, and the first reading would never go
+    # out. A failure here is not reported; the loop reads again at once.
+    try { $null = Get-PowerStatusBytes } catch { }
+
     # Firefox closing stdin is the signal to exit. The read runs in the
     # background and its wait handle doubles as the poll timer, so the close
     # is noticed at once instead of after a sleep.

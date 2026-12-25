@@ -53,10 +53,11 @@ async function expectExitAfterParentKilled(host, env, childPattern) {
       // A killed child can take a moment to go (the fake pmset finishes its
       // `sleep 0.1` first; a busy CI runner is slower still). A leak is one
       // that is still there after a few seconds.
+      // Only this helper's process group: other tests use the same fake too.
       let left = "";
       for (let i = 0; i < 30; i++) {
         await sleep(100);
-        left = spawnSync("pgrep", ["-f", childPattern], { encoding: "utf8" }).stdout.trim();
+        left = spawnSync("pgrep", ["-g", String(wrapper.pid), "-f", childPattern], { encoding: "utf8" }).stdout.trim();
         if (!left) break;
       }
       assert.strictEqual(left, "", `leftover child processes after 3 s: ${left}`);
