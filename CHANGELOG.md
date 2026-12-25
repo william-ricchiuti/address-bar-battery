@@ -18,7 +18,7 @@ Fixed
 - The selected suggestion in the address bar's dropdown is visible.
 - The colours no longer flicker when the time estimate wobbles.
 - A helper that keeps crashing is believed only after it has stayed up for 30 seconds. One that never answers is restarted by itself.
-- Choosing another theme pauses the add-on also while the helper is disconnected.
+- A theme you choose while the helper is disconnected is no longer painted over, unless you already had a colour theme before.
 - macOS and Linux: the helper keeps working when an optional system tool hangs.
 - Linux: "plugged in" is worked out from the battery itself when the computer lists no charger.
 
