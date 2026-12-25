@@ -20,7 +20,7 @@ Click the battery button in the toolbar.
 
 - Charging is blue from 30% up. Below that you see the colour of the actual level, so a nearly empty battery on a charger still looks urgent.
 - Plugged in but not charging also shows the actual level.
-- **Little time left** makes the colour more urgent. Between 90 and 30 minutes left it moves smoothly towards orange and red and gets stronger. So 40% can look orange when something is draining the battery fast. The number and the gauge still show the real level.
+- **Little time left** makes the colour more urgent. Between 2.5 hours and 30 minutes left it moves smoothly towards orange and red, slowly at first, and in the last 100 minutes it also gets stronger. So 40% can look orange when something is draining the battery fast. The number and the gauge still show the real level.
 - **Low Power Mode** (Battery Saver, power saver) makes the colour a little stronger. It does not change the number.
 - Time left and Low Power Mode count only while you are on battery.
 
