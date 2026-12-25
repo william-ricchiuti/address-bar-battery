@@ -312,3 +312,32 @@ test("a lasting change of load takes over the estimate, however long the battery
   const last = s.messages().at(-1).minutes_remaining;
   assert.ok(last <= 100, `6 hours at 5 W, now 90 minutes at 20 W; says ${last}`);
 });
+
+test("a full battery with no charger entry still counts as plugged in", () => {
+  const s = stateFor({ BAT0: battery({ capacity: 100, status: "Full" }) });
+  assert.deepStrictEqual([s.on_ac, s.charged], [true, true]);
+});
+
+test("firmware that reports more than 100% is shown as 100, which the extension accepts", () => {
+  const s = stateFor({ BAT0: battery({ capacity: 104, status: "Full" }) });
+  assert.strictEqual(s.percentage, 100);
+});
+
+test("two batteries, one full and one in an unknown state: not called fully charged", () => {
+  const s = stateFor({
+    BAT0: battery({ capacity: 100, status: "Full" }), BAT1: battery({ capacity: 40, status: "Unknown" }),
+    AC: { type: "Mains", online: 1 },
+  });
+  assert.deepStrictEqual([s.on_ac, s.charged], [true, false]);
+});
+
+test("switching dark mode or power saver while the battery stays the same is noticed", async (t) => {
+  const e = env(sysfs({ BAT0: battery({ capacity: 60, status: "Discharging" }) }), { tools: true });
+  const s = stream(t, e.BATTERY_THEME_SYSFS, { ...e, BATTERY_THEME_POLL: "0.1" });
+  await wait(1000);
+  fs.writeFileSync(path.join(e.FAKE_DIR, "color-scheme"), "'prefer-dark'\n");
+  fs.writeFileSync(path.join(e.FAKE_DIR, "power-profile"), "power-saver\n");
+  for (let i = 0; i < 100 && !s.messages().at(-1).dark; i++) await wait(100);
+  const last = s.messages().at(-1);
+  assert.deepStrictEqual([last.dark, last.low_power], [true, true]);
+});
