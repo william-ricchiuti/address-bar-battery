@@ -35,6 +35,8 @@ function fakeFirefox(opts = {}) {
     theme: null, granted: opts.granted === true,
     systemDark: true, reducedMotion: false, // what the OS says; change the first with ff.setSystemDark()
     refuseThemes: false, // true: theme.update fails
+    getCurrentFails: false, // true: theme.getCurrent fails
+    userTheme: null, // what Firefox goes back to when the extension resets its theme
     helper: null, // (port) => {} runs when the extension starts the helper; null: not installed
   };
   let nextTimer = 1, alarm;
@@ -104,8 +106,8 @@ function fakeFirefox(opts = {}) {
     theme: {
       onUpdated: themeUpdated,
       update: async (t) => { if (ff.refuseThemes) throw new Error("refused"); ff.theme = clone(t); ff.paints.push(clone(t)); setImmediate(() => themeUpdated.fire({ theme: t })); },
-      reset: async () => { if (ff.theme) setImmediate(() => themeUpdated.fire({ theme: {} })); ff.theme = null; },
-      getCurrent: async () => clone(ff.theme) || { colors: null },
+      reset: async () => { if (ff.theme) setImmediate(() => themeUpdated.fire({ theme: {} })); ff.theme = clone(ff.userTheme); },
+      getCurrent: async () => { if (ff.getCurrentFails) throw new Error("failed"); return clone(ff.theme) || { colors: null }; },
     },
     runtime: {
       getURL: (f) => `moz-extension://fake/${f}`, getPlatformInfo: async () => ({ os: opts.os || "mac" }),

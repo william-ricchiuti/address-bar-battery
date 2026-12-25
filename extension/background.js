@@ -100,6 +100,7 @@ function showPlaceholder(mark, title) {
 //   themeKey: Colors.themeKey(...) | "reset"
 //   viewKey:  JSON of the last state shown on the toolbar button
 //   minutes:  the time left the colours were last made for (see drawn)
+//   base:     the theme that was under ours, while the helper is away
 let painted = { themeKey: null, viewKey: null };
 let notified = {}; // threshold -> timestamp, for full-screen notifications
 
@@ -112,7 +113,7 @@ const OLD_HELPER_TITLE = "Address Bar Battery: the helper needs updating. Click 
 // (re)applied during browser startup, sometimes just after our first paint.
 // That is reclaimed: the first paint after a browser start is repeated a few
 // seconds later, and a foreign change within STARTUP_GRACE_MS of a browser
-// start is painted over once more. Any later foreign change is the user
+// start is painted over, twice at most. Any later foreign change is the user
 // (or another add-on) choosing a theme: we pause ourselves and leave that
 // theme alone, and the popup offers a one-click resume. We never fight.
 let ownUpdates = 0;          // our theme calls not yet echoed by theme.onUpdated
@@ -120,6 +121,12 @@ let ownUpdatesTimer = null;
 let bootRepaintPending = false;
 const BOOT_REPAINT_MS = 4000;
 const STARTUP_GRACE_MS = 15000;
+const MAX_RECLAIMS = 2;
+let reclaims = 0;
+// Another theme may be on screen and is being looked at: nothing is painted
+// until that is settled, or a reading arriving meanwhile would cover it.
+let foreignPending = false;
+let paintHeld = false;
 let browserStartedAt = 0; // set by runtime.onStartup: only a browser start gets the grace
 
 // Light or dark, when the Appearance setting is "Match system".
@@ -214,23 +221,48 @@ async function paintTheme(view, opts) {
 // A short brighter frame when the battery drops through 20% and 10%, so the
 // change is noticed even if you were not looking at the tab strip.
 const PULSE_MS = 900;
+function repaint() {
+  if (!foreignPending && lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
+}
 function pulseTheme(view) {
   paintTheme(view, { pulse: true });
-  setTimeout(() => {
-    if (lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
-  }, PULSE_MS);
+  setTimeout(repaint, PULSE_MS);
 }
 
 function setTheme(themeKey, view) {
   if (painted.themeKey === themeKey) return;
+  const wasOurs = painted.themeKey && painted.themeKey !== "reset";
   painted.themeKey = themeKey;
-  paintTheme(view);
+  const done = paintTheme(view);
+  if (wasOurs && (view.kind === "no-host" || view.kind === "old-helper")) done.then(rememberBase);
   if (bootRepaintPending && view.kind === "battery") {
     bootRepaintPending = false;
-    setTimeout(() => {
-      if (lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
-    }, BOOT_REPAINT_MS);
+    setTimeout(repaint, BOOT_REPAINT_MS);
   }
+}
+
+// While the helper is away the user sees the theme they had before ours. It is
+// remembered, so that when the helper comes back a different one can be told
+// from it: that one was chosen meanwhile, and is not painted over.
+const currentTheme = () => browser.theme.getCurrent().catch(() => null); // null: could not ask
+async function rememberBase() {
+  const current = await currentTheme();
+  if (!current || painted.themeKey !== "reset") return;
+  painted.base = JSON.stringify(current.colors || null);
+  savePainted();
+}
+async function checkBase() {
+  if (foreignPending) return;
+  foreignPending = true;
+  const current = await currentTheme();
+  foreignPending = false;
+  const { base } = painted;
+  delete painted.base;
+  const chosen = base !== undefined && current && current.colors &&
+    JSON.stringify(current.colors) !== base && !isOurFrame(current.colors.frame);
+  if (chosen && settings.enabled) pauseForOtherTheme();
+  painted.viewKey = null;
+  if (lastView) render(lastView);
 }
 
 browser.theme.onUpdated.addListener(() => {
@@ -238,20 +270,20 @@ browser.theme.onUpdated.addListener(() => {
     ownUpdates -= 1;
     return;
   }
+  if (foreignPending) return; // the look already going on covers this one
+  foreignPending = true;
   ready.then(async () => {
     if (!lastView || lastView.kind !== "battery" || !settings.enabled) return;
     // The event counter can be wrong (events coalesce or come late), so ask
     // what is on screen: our own theme needs nothing.
     const foreign = async () => {
-      let current = null;
-      try { current = await browser.theme.getCurrent(); } catch (err) {}
-      return !(current && current.colors && isOurFrame(current.colors.frame));
+      const current = await currentTheme();
+      return !!current && !(current.colors && isOurFrame(current.colors.frame));
     };
     if (!(await foreign())) return;
-    if (browserStartedAt && Date.now() - browserStartedAt < STARTUP_GRACE_MS) {
-      setTimeout(() => {
-        if (lastView && lastView.kind === "battery" && settings.enabled) paintTheme(lastView);
-      }, 250);
+    if (browserStartedAt && Date.now() - browserStartedAt < STARTUP_GRACE_MS && reclaims < MAX_RECLAIMS) {
+      reclaims += 1;
+      setTimeout(repaint, 250);
       return;
     }
     // Look again shortly: only a theme that stays foreign is someone's choice
@@ -259,6 +291,12 @@ browser.theme.onUpdated.addListener(() => {
     await new Promise((r) => setTimeout(r, 600));
     if (!lastView || lastView.kind !== "battery" || !settings.enabled) return;
     if (await foreign()) pauseForOtherTheme();
+  }).finally(() => {
+    foreignPending = false;
+    if (!paintHeld) return;
+    paintHeld = false;
+    painted.viewKey = null;
+    if (lastView) render(lastView);
   });
 });
 
@@ -372,7 +410,9 @@ function render(view) {
     painted.minutes = drawn(state).minutes_remaining;
     // Paused: the button and popup keep showing the reading, but the browser
     // theme is handed back to the user.
-    if (settings.enabled) {
+    if (settings.enabled && foreignPending) paintHeld = true;
+    else if (settings.enabled && painted.base !== undefined) checkBase();
+    else if (settings.enabled) {
       const ps = paintSettings();
       setTheme(Colors.themeKey(drawn(state), ps), view);
       const drained =
@@ -461,6 +501,9 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes.settings) return;
   settings = Colors.normalizeSettings(changes.settings.newValue);
   if (settings.enabled) browser.storage.local.remove("pausedBy").catch(() => {});
+  // Switched on by hand: paint, whatever theme is there now.
+  const before = changes.settings.oldValue;
+  if (settings.enabled && before && before.enabled === false) delete painted.base;
   if (lastView) render(lastView);
 });
 
@@ -690,11 +733,9 @@ if (darkQuery) {
     // The query also flips when someone else's theme replaces ours. That says
     // nothing about the system, and reacting to it would have us repaint in
     // step with the other theme.
-    let current = null;
-    try {
-      current = await browser.theme.getCurrent();
-    } catch (err) {}
-    const ours = !!(current && current.colors && isOurFrame(current.colors.frame) &&
+    const current = await currentTheme();
+    if (!current) return;
+    const ours = !!(current.colors && isOurFrame(current.colors.frame) &&
       current.properties && current.properties.color_scheme === "system");
     if (!ours) {
       followingSystem = false;

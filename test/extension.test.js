@@ -540,3 +540,80 @@ test("a helper that never says anything is restarted by the regular check, not i
   assert.strictEqual(ff.ports[0].closed, true);
   assert.strictEqual(ff.storage.session.view.kind, "battery");
 });
+
+test("a theme chosen while the helper is away is left alone when it comes back; the one the user always had is not a choice", async () => {
+  for (const [name, had, chooses, enabled] of [
+    ["chosen meanwhile", null, true, false], ["no other theme", null, false, true],
+    ["had one all along", { colors: { frame: "#abcdef" } }, false, true], ["had one, chose another", { colors: { frame: "#abcdef" } }, true, false],
+  ]) {
+    const ff = await running(reading(70));
+    ff.userTheme = had;
+    await ff.advance(40000);
+    ff.helper = null;
+    ff.ports[0].onDisconnect.fire(ff.ports[0]);
+    await ff.advance(5000);
+    assert.strictEqual(ff.storage.session.view.kind, "no-host", name);
+    if (chooses) await ff.chooseTheme();
+    ff.helper = (port) => port.say(reading(69));
+    await ff.watchdog();
+    assert.strictEqual(ff.storage.local.settings.enabled, enabled, name);
+    assert.strictEqual(ff.theme.colors.frame, enabled ? themeFor(reading(69), settings()).frame : "#123456", name);
+    assert.strictEqual(ff.button.badge, "69", name);
+    if (enabled) continue;
+    await (await ff.open("popup")).click("resume");
+    assert.strictEqual(ff.theme.colors.frame, themeFor(reading(69), settings()).frame, `${name}: Resume paints`);
+  }
+});
+
+test("a new user who picks a theme before installing the helper is not paused", async () => {
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  await ff.startBackground();
+  await ff.advance(20000);
+  await ff.chooseTheme();
+  ff.helper = (port) => port.say(reading(70));
+  await ff.watchdog();
+  assert.strictEqual(ff.storage.local.settings.enabled, true);
+  assert.strictEqual(ff.theme.colors.frame, themeFor(reading(70), settings()).frame);
+});
+
+test("a reading that arrives while another theme is being checked does not paint over it", async () => {
+  const ff = await running(reading(70));
+  await ff.advance(20000);
+  await ff.chooseTheme();
+  ff.ports[0].say(reading(60));
+  await ff.settle();
+  assert.strictEqual(ff.theme.colors.frame, "#123456");
+  assert.strictEqual(ff.button.badge, "60");
+  await ff.advance(1000);
+  assert.strictEqual(ff.storage.local.settings.enabled, false);
+  assert.strictEqual(ff.theme.colors.frame, "#123456");
+
+  // The other theme goes away again: the held reading is painted after all.
+  const back = await running(reading(70));
+  await back.advance(20000);
+  const ours = back.theme;
+  await back.chooseTheme();
+  back.ports[0].say(reading(50));
+  back.theme = ours;
+  await back.advance(1000);
+  assert.deepStrictEqual(back.theme.colors, themeFor(reading(50), settings()));
+});
+
+test("not being able to ask which theme is on is not another theme", async () => {
+  const ff = await running(reading(70));
+  await ff.advance(20000);
+  ff.getCurrentFails = true;
+  await ff.chooseTheme();
+  await ff.advance(1000);
+  assert.strictEqual(ff.storage.local.settings.enabled, true);
+});
+
+test("just after a browser start a theme that keeps coming back is the user's choice", async () => {
+  const ff = fakeFirefox({ local: { settings: settings() } });
+  ff.helper = (port) => port.say(reading(70));
+  await ff.browserStart();
+  await ff.advance(5000);
+  for (let i = 0; i < 3; i++) { await ff.chooseTheme(); await ff.advance(2500); }
+  assert.strictEqual(ff.storage.local.settings.enabled, false);
+  assert.strictEqual(ff.theme.colors.frame, "#123456");
+});
