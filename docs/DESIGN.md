@@ -80,10 +80,10 @@ With Appearance on "Match system" the theme is applied with `color_scheme: "syst
 All in `extension/theme-colors.js`; `preview.html` shows every state.
 
 - **Three styles** (`settings.style`): `tank` (Address bar; seeded for fresh installs with the badge on) keeps chrome neutral and tints the address field; `vivid` (Gauge; default for existing users) shows colour at every level with the tab-strip fill; `alert` (Alert only) stays neutral until low. Retired values map to the nearest kept style in `normalizeSettings`: `subtle` (1.9.0 Quiet until low) -> `alert`, `ambient` (prototype only) -> `tank`.
-- **The address field** (Address bar style) blends more of the colour in as urgency rises (0.30 + 0.42 × urgency, at normal strength), so it stands out most when the battery is low. Its own test measures the difference between field and toolbar at every level.
+- **The address field** (Address bar style) blends more of the colour in as urgency rises (0.30 + 0.42 × urgency², at normal strength), so it stands out most when the battery is low. Its own test measures the difference between field and toolbar at every level.
 - **Repaints**: `themeKey` holds everything the paint depends on, the level included, in steps of 2%, and in finer steps of urgency between 50% and 10%. The popup has its own neutral surfaces (`panel`), because the theme's low-battery colours are too strong to read settings on.
 - **Urgency** rises 0 to 1 between 50% and 10% and drives both hue and how much surface is tinted.
-- **Charging is blue from 30%.** Below that, and whenever plugged in but not charging (a charge limit, a weak charger), the colour is the actual level's: 5% on a charger is still red and urgent. Fully charged uses the full colour. On battery, Low Power Mode raises urgency, and so does little time left: from 90 down to 30 minutes both the strength and the hue move smoothly towards orange and red. The gauge and the number still show the real level. Same in every style (`test/semantics.test.js`); charging at 99%+ reads "Finishing charge".
+- **Charging is blue from 30%.** Below that, and whenever plugged in but not charging (a charge limit, a weak charger), the colour is the actual level's: 5% on a charger is still red and urgent. Fully charged uses the full colour. On battery, Low Power Mode raises urgency, and so does little time left: from about 100 down to 30 minutes the strength, and from about 90 the hue, move smoothly towards orange and red. The gauge and the number still show the real level. Same in every style (`test/semantics.test.js`); charging at 99%+ reads "Finishing charge".
 - **OKLCH/OKLab** stops and blending. **WCAG-measured** text (4.5:1) and icons (3:1).
 - **Flash** at 20% and 10% (`settings.motion`), skipped under the OS reduce-motion setting.
 - **Settings** in `storage.local.settings`: `palette` (`classic` | `cvd`), `intensity` (0-2), `appearance` (`auto` | `dark` | `light`), `badge`, `enabled`, `gauge`, `style`, `motion`, `notify`. Everything is run through `normalizeSettings`, so an unknown or retired value falls back to a valid one.
@@ -158,7 +158,7 @@ Never run: any Firefox on Windows, Snap Firefox, a real Linux laptop battery, a 
 
 Measured on a MacBook at 1.9.0, not since: the macOS helper used 0.21 CPU-seconds per 5 minutes when idle, the Linux helper (in Docker) 0.29. Firefox's own idle use was no different with the extension on or off.
 
-A steady battery repaints nothing; a change costs at most one repaint per 1%, plus the flash at 20% and 10%.
+A steady battery repaints nothing; a change in level costs at most one repaint per 1%, a clear change in time left can cost one too, plus the flash at 20% and 10%.
 
 ## Low-battery notifications
 

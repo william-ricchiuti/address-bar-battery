@@ -25,7 +25,7 @@ Fixed
 Changed
 
 - Little time left counts more: from 90 minutes down to 30 the colour moves smoothly towards red. The number and the gauge still show the real level.
-- The setup page shows the install command first and notices the helper by itself.
+- The setup page shows the install step before the preview and notices the helper by itself.
 - "Full-screen notifications" are now called "Low-battery notifications".
 - macOS and Linux: the installers refuse to run with `sudo`, which would install for the wrong user.
 
