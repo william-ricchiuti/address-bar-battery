@@ -6,7 +6,7 @@
   const REPO = "https://github.com/william-ricchiuti/address-bar-battery";
   // The release tag, not main: the helper an install gets is the one released
   // with this version (test/release-pin.test.js).
-  const TAG = "v2.0.0";
+  const TAG = "v2.0.1";
   const RAW = `https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/${TAG}`;
   const HOST = "com.williamricchiuti.batterytheme";
   const SHELL_DOES = "The install command downloads three small scripts from this project on GitHub and checks each against a checksum built into the installer; no administrator password is needed.";

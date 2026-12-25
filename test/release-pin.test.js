@@ -32,3 +32,10 @@ test("the Windows ZIP is the one of the same tag", () => {
     `https://github.com/william-ricchiuti/address-bar-battery/archive/refs/tags/${TAG}.zip`
   );
 });
+
+test("the README's clone command and Windows download name this version too", () => {
+  const named = read("README.md").match(/\bv\d+\.\d+\.\d+\b/g) || [];
+  assert.ok(named.length >= 4, `found ${named.length}`);
+  for (const v of named) assert.strictEqual(v, TAG);
+  assert.ok(read("README.md").includes(`version ${TAG.slice(1)}`));
+});

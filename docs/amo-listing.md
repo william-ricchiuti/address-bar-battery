@@ -1,6 +1,6 @@
-# addons.mozilla.org listing (2.0.0)
+# addons.mozilla.org listing (2.0.1)
 
-Everything to paste into the developer hub for the existing listing (never create a second listing). Upload the zip from `npm run build` (`web-ext-artifacts/address_bar_battery-2.0.0.zip`) as a new version and choose **On this site**.
+Everything to paste into the developer hub for the existing listing (never create a second listing). Upload the zip from `npm run build` (`web-ext-artifacts/address_bar_battery-2.0.1.zip`) as a new version and choose **On this site**.
 
 ## Name
 
@@ -35,15 +35,15 @@ It works on macOS. On Linux it is tested in real Firefox with a simulated batter
 
 Address Bar Battery never shows a made-up level. With no helper or no battery it leaves your own Firefox theme alone. If the helper stops answering, the last colour stays for up to about three minutes, then Firefox goes back to its default look.
 
-## Version notes (2.0.0)
+## Version notes (2.0.1)
 
-Battery Theme is now **Address Bar Battery**.
-- New default for new installs: the Address bar style, with the percentage on the toolbar button. Existing installs keep their style; Quiet becomes Alert only.
-- A low battery stays urgent on a charger, in every style.
-- Choosing another theme now pauses the add-on instead of being painted over.
-- New optional low-battery notifications.
-- Safer helper: it never reports an unreadable battery as "no battery", sends a heartbeat so a stuck helper is restarted, and its installer checks downloads and never overwrites files it did not install.
-- Clearer setup page: a preview, what changes, and every installed file listed.
+- The address bar now stands out more as the battery gets low. Before, it faded.
+- With little time left, the colour moves towards red even when the percentage is still high.
+- The setup page puts the install step first and notices by itself when the helper is running.
+- The popup is easier to read at low battery, with a keyboard, and in Windows High Contrast.
+- Low-battery notifications keep the setting you choose and repeat as described.
+- The colours no longer flicker when the time estimate wobbles.
+- The helper recovers by itself in more cases. To get the new helper, run the install command again.
 
 ## Categories
 
@@ -92,7 +92,7 @@ Address Bar Battery uses native messaging because `navigator.getBattery` is not 
   - Linux: files under `/sys/class/power_supply`; `gsettings` (light/dark) and `powerprofilesctl` (power saver) when present. It creates one named pipe in the temp directory, used only as a timer.
   - Windows: the `GetSystemPowerStatus` API; the `AppsUseLightTheme` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (light/dark); and a `Win32_Process` lookup of its own parent process ids at start, so it can exit when Firefox is gone. The shipped helper loads no code named by the environment.
 - **Message shape:** `{"v":1,"has_battery":true,"percentage":78,"on_ac":false,"charging":false,"charged":false,"minutes_remaining":192,"low_power":false,"dark":true,"hb":60}`. The extension checks every message and turns it into a fixed shape; anything else is ignored.
-- **To test with the host (macOS or Linux):** `curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash`, then open the popup and choose Try again. It installs per user, without sudo, checks each downloaded file against SHA-256 checksums in `install.sh`, writes files atomically, never replaces a file it did not install, and runs the installed helper once as a check. Add `-s -- --uninstall` after `bash` to remove it. Or clone the repository and run `bash install.sh`. On Windows: `host\windows\install.bat` and `host\windows\uninstall.bat` from a copy of the repository.
+- **To test with the host (macOS or Linux):** `curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.1/install.sh | bash`, then open the popup and choose Try again. It installs per user, without sudo, checks each downloaded file against SHA-256 checksums in `install.sh`, writes files atomically, never replaces a file it did not install, and runs the installed helper once as a check. Add `-s -- --uninstall` after `bash` to remove it. Or clone the repository and run `bash install.sh`. On Windows: `host\windows\install.bat` and `host\windows\uninstall.bat` from a copy of the repository.
 - **To test without the host:** on first install a bundled setup page (`setup.html`) opens once, the toolbar button shows "?", and the popup explains the setup. The browser theme is left untouched.
 - **Permissions:** `theme` (apply colours), `nativeMessaging` (talk to the helper), `alarms` (reconnect to the helper after a failure, restart a stuck one), `storage` (`storage.local`: user settings, and `pausedBy` when the add-on paused itself for another theme; `storage.session`: current battery reading for the popup, what was last painted, helper light/dark value, reconnect counters, and notification band state). `notifications` is an optional permission, requested only from the popup when the user turns on low-battery notifications.
 - **Theme takeover:** while active the add-on applies a dynamic theme. If the user chooses another theme, it pauses itself (it does not repaint over it) and the popup offers Resume. When our theme is removed, Firefox shows its default look rather than a previously selected colour theme (Firefox behaviour; the add-on does not request `management` to re-enable it).
