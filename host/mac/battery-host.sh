@@ -82,7 +82,9 @@ read_state() {
         fi
     fi
 
-    if pmset -g 2>/dev/null | grep -qE 'lowpowermode[[:space:]]+1'; then
+    # Macs with a High Power Mode list one setting, powermode: 0 automatic,
+    # 1 low, 2 high. Others list lowpowermode: 0 or 1.
+    if pmset -g 2>/dev/null | grep -qE '(^|[[:space:]])(low)?powermode[[:space:]]+1([^0-9]|$)'; then
         low_power=true
     fi
     if [ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" = "Dark" ]; then
@@ -93,10 +95,17 @@ read_state() {
         "$has_battery" "$percentage" "$on_ac" "$charging" "$charged" "$minutes" "$low_power" "$dark" "$HEARTBEAT"
 }
 
+# True when the unchanged state is due again. SECONDS follows the system clock,
+# so it can jump back (and below zero) when the clock is corrected; that counts
+# as due, or nothing would be sent until the clock had caught up.
+heartbeat_due() {
+    [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ] || [ "$SECONDS" -lt "$last_sent" ]
+}
+
 # Sends the state if it changed or the heartbeat is due. Returns 1 when the
 # state could not be read; nothing is sent then and the last reading stands.
 last_state=""
-last_sent=-1
+last_sent=0
 failures=0
 send_state() {
     local msg
@@ -105,7 +114,7 @@ send_state() {
         return 1
     fi
     failures=0
-    if [ "$msg" != "$last_state" ] || [ "$last_sent" -lt 0 ] || [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ]; then
+    if [ "$msg" != "$last_state" ] || heartbeat_due; then
         emit "$msg"
         last_state="$msg"
         last_sent=$SECONDS
@@ -152,7 +161,8 @@ browser_pid=$PPID
 (
     pmset -g pslog >"$fifo" 2>/dev/null &
     pmset_pid=$!
-    trap 'kill "$pmset_pid" 2>/dev/null; exit 0' TERM INT HUP PIPE
+    sleep_pid=""
+    trap 'kill "$pmset_pid" ${sleep_pid:+"$sleep_pid"} 2>/dev/null; exit 0' TERM INT HUP PIPE
     exec 4<"$fifo"
 
     while :; do
@@ -164,17 +174,28 @@ browser_pid=$PPID
             pkill -P "$main_pid" 2>/dev/null
             exit 0
         fi
+        waiting_since=$SECONDS
         if read -r -t "$HEARTBEAT" -u 4 line; then
             case "$line" in
-                *InternalBattery*|*"Now drawing"*) send_state ;;
-                *) [ $((SECONDS - last_sent)) -ge "$HEARTBEAT" ] && send_state ;;
+                *"Now drawing"*)
+                    # The battery's own line follows at once: take both as one
+                    # event, so the state is read once and not twice.
+                    read -r -t 1 -u 4 _ || true
+                    send_state
+                    ;;
+                *InternalBattery*) send_state ;;
+                *) heartbeat_due && send_state ;;
             esac
         else
             # Heartbeat timeout, or pslog went away. If it went away, fall
-            # back to plain polling instead of spinning on EOF.
-            if ! kill -0 "$pmset_pid" 2>/dev/null; then
+            # back to plain polling instead of spinning on EOF. A read that
+            # failed before its time was up is EOF too, even if the process
+            # still looks alive.
+            if ! kill -0 "$pmset_pid" 2>/dev/null || [ $((SECONDS - waiting_since)) -lt "$HEARTBEAT" ]; then
                 sleep "$HEARTBEAT" &
-                wait $!
+                sleep_pid=$!
+                wait "$sleep_pid"
+                sleep_pid=""
             fi
             send_state
         fi

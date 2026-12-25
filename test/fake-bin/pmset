@@ -1,14 +1,17 @@
 #!/bin/bash
-# Fake pmset for tests. Reads canned output from $FAKE_DIR.
+# Fake pmset for tests. Reads canned output from $FAKE_DIR and notes each call.
+echo "$*" >>"$FAKE_DIR/pmset.log"
 case "$*" in
     "-g batt") cat "$FAKE_DIR/batt" ;;
     "-g pslog")
         echo "pmset is in logging mode now. Hit ctrl-c to exit."
+        [ -f "$FAKE_DIR/pslog-dies" ] && exit 1
         # Wait for the test to stage a new reading, then announce it.
         while [ ! -f "$FAKE_DIR/batt.next" ]; do sleep 0.1; done
         mv "$FAKE_DIR/batt.next" "$FAKE_DIR/batt"
         echo "Now drawing from 'AC Power'"
         exec sleep 600
         ;;
-    "-g") echo " lowpowermode         $(cat "$FAKE_DIR/lowpower" 2>/dev/null || echo 0)" ;;
+    "-g") if [ -f "$FAKE_DIR/settings" ]; then cat "$FAKE_DIR/settings"; exit; fi
+        echo " lowpowermode         $(cat "$FAKE_DIR/lowpower" 2>/dev/null || echo 0)" ;;
 esac
