@@ -285,10 +285,21 @@
       const hi = stops[i - 1], lo = stops[i];
       if (p >= lo[0]) {
         const t = (hi[0] - p) / (hi[0] - lo[0]);
-        return [1, 2, 3].map((k) => hi[k] + (lo[k] - hi[k]) * t);
+        return hi.slice(1).map((v, k) => v + (lo[k + 1] - v) * t);
       }
     }
     return stops[stops.length - 1].slice(1);
+  }
+
+  // The level the colour is picked for. With little time left on battery it is
+  // lower than the real one, so 80% with 25 minutes to go looks like the
+  // warning it is, not like a full battery. [minutes left, highest level]:
+  // half an hour is orange, an hour amber, and from 2.5 hours it has no say.
+  // Numbers, bars and the gauge always use the real level.
+  const LEVEL_FOR_TIME = [[150, 100], [90, 50], [30, 20], [0, 10]];
+  function colourLevel(state) {
+    if (powerKind(state) !== "battery" || typeof state.minutes_remaining !== "number") return state.percentage;
+    return Math.min(state.percentage, interpolateStops(LEVEL_FOR_TIME, state.minutes_remaining)[0]);
   }
 
   // The vivid battery colour as [L, C, h].
@@ -300,7 +311,7 @@
     if (kind === "charging" && state.percentage >= CHARGING_BLUE_FROM) return palette.charging.slice();
     // Plugged in but not charging, or charging from low, shows the actual
     // level colour: held 80% is calm, 5% on a charger is still red.
-    return interpolateStops(palette.battery, state.percentage);
+    return interpolateStops(palette.battery, colourLevel(state));
   }
 
   // Vivid accent as sRGB. On light chrome it is darkened so thin lines and
@@ -466,7 +477,8 @@
   // Two states with the same key paint the same theme. The level is always
   // part of it, plugged in or not: a held or slowly charging battery shows
   // its level's colour, and charging turns blue at CHARGING_BLUE_FROM, which
-  // falls inside a 2% step and so gets a mark of its own.
+  // falls inside a 2% step and so gets a mark of its own. The level the
+  // colour is picked for is in it too: it can differ when time is short.
   function themeKey(state, rawSettings) {
     const settings = normalizeSettings(rawSettings);
     const kind = powerKind(state);
@@ -474,7 +486,7 @@
     const urgencyBucket = Math.round(urgency(state, settings) * 20);
     return [
       settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind + (blue ? "+" : ""),
-      quantize(state.percentage), gaugeShown(settings) ? "g" : "n", settings.style, urgencyBucket,
+      quantize(state.percentage), quantize(colourLevel(state)), gaugeShown(settings) ? "g" : "n", settings.style, urgencyBucket,
     ].join(":");
   }
 

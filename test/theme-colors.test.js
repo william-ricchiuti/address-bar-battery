@@ -429,3 +429,22 @@ test("an estimate that moves by a minute never makes the colour jump", () => {
   assert.ok(C.urgency(withTime(80, 30), null) >= 0.85, "half an hour left is urgent");
   assert.strictEqual(C.urgency(withTime(80, 100), null), 0);
 });
+
+test("little time left turns the colour amber, then orange, at any level, and never makes it calmer", () => {
+  const hue = (p, m, palette) => lch(C.accentRgb(withTime(p, m), { palette })).h;
+  assert.ok(hue(80, 25) > 30 && hue(80, 25) < 62, `orange with 25 minutes left at 80% (${hue(80, 25).toFixed(0)})`);
+  assert.ok(hue(80, 60) > 75 && hue(80, 60) < 105, `amber with an hour left (${hue(80, 60).toFixed(0)})`);
+  assert.deepStrictEqual(C.accentRgb(withTime(80, 200), null), C.accentRgb(state(80), null), "plenty of time: the level's colour");
+  for (let p = 0; p <= 100; p += 5) for (let m = 0; m <= 200; m += 5) assert.ok(hue(p, m) <= hue(p, null) + 1, `${p}% with ${m} min is calmer than ${p}%`);
+  const { gauge } = C.buildTheme(withTime(80, 25), null);
+  assert.strictEqual(gauge.level, 80, "the gauge still shows the real level");
+  assert.deepStrictEqual(C.accentRgb({ ...state(80, "charging"), minutes_remaining: 25 }, null), C.accentRgb(state(80, "charging"), null), "time until full is not time left");
+  // Two states that share a key must look the same.
+  const seen = new Map();
+  for (const p of [80, 81, 45]) for (let m = 0; m <= 200; m++) {
+    const key = C.themeKey(withTime(p, m), null), { raw } = C.buildTheme(withTime(p, m), null);
+    const first = seen.get(key) || raw;
+    seen.set(key, first);
+    assert.ok(distance(raw.tab_selected, first.tab_selected) < 0.05 && distance(raw.frame, first.frame) < 0.05, `${p}% ${m} min: a missed repaint`);
+  }
+});
