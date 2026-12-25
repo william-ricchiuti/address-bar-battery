@@ -24,13 +24,20 @@
 
   <!-- No reading: helper missing, no battery, or still connecting -->
   <section id="notice" hidden>
-    <h1 id="noticeTitle"></h1>
-    <p id="noticeBody"></p>
+    <div role="status">
+      <h1 id="noticeTitle"></h1>
+      <p id="noticeBody"></p>
+    </div>
     <code id="noticeCommand" hidden></code>
+    <button id="copyCommand" type="button" hidden>Copy</button>
     <a id="noticeLink" hidden target="_blank" rel="noopener noreferrer">Open the setup page</a>
     <button id="retry" type="button" hidden>Try again</button>
   </section>
 
+  <!-- Folded away while there is no reading, so the notice and the settings
+       together stay under Firefox's 600px limit for popups (popup.js). -->
+  <details id="options">
+  <summary id="optionsTitle">Settings</summary>
   <form id="settings">
     <label class="check">
       <input type="checkbox" name="enabled">
@@ -71,7 +78,7 @@
         <label><input type="radio" name="style" value="vivid"><span>Gauge</span></label>
         <label><input type="radio" name="style" value="alert"><span>Alert only</span></label>
       </div>
-      <p class="hint">Address bar tints the address field with your charge. Gauge fills the tab strip to the level. Alert only stays neutral until the battery is low.</p>
+      <p class="hint">Address bar tints the address field with your charge. Gauge fills the tab strip to the level. Alert only stays neutral, apart from a thin level line, until the battery is low.</p>
     </fieldset>
 
     <!-- Hidden in the Address bar style, which draws no gauge (popup.js). -->
@@ -86,13 +93,13 @@
     </label>
 
     <fieldset>
-      <legend>Full-screen notifications</legend>
+      <legend>Low-battery notifications</legend>
       <div class="segmented segmented-4">
         <label><input type="radio" name="notify" value="off"><span>Off</span></label>
         <label><input type="radio" name="notify" value="critical"><span>Critical</span></label>
         <label><input type="radio" name="notify" value="thresholds"><span>20% + 10%</span></label>
       </div>
-      <p class="hint" id="notifyHint">Optional. For when Firefox's toolbar is hidden: video full screen, or full screen with toolbars hidden. macOS full screen keeps the toolbar by default.</p>
+      <p class="hint" id="notifyHint">Optional. Sent whether or not Firefox is full screen. Most useful when it is and the toolbar is hidden, for example during a video.</p>
       <button id="testNotification" type="button" hidden>Send test notification</button>
     </fieldset>
 
@@ -101,6 +108,7 @@
       <span>Show percentage on the toolbar button</span>
     </label>
   </form>
+  </details>
 </main>
 <script src="theme-colors.js"></script>
 <script src="setup-help.js"></script>
