@@ -41,7 +41,7 @@ const WINDOW_DOTS =
   `<circle cx="6.2" cy="4.6" r="0.9" fill="#febc2e"/>` +
   `<circle cx="8.8" cy="4.6" r="0.9" fill="#28c840"/>`;
 function batteryIcon(state) {
-  const built = Colors.buildTheme(shown(state), settings);
+  const built = Colors.buildTheme(drawn(state), settings);
   const fillColor = Colors.css(built.accent);
   const w = Math.max(1.4, (state.percentage / 100) * 11.2);
   const boltColor = built.dark ? "#ffffff" : "#15141a";
@@ -79,7 +79,7 @@ function showBattery(state) {
   browser.action.setBadgeBackgroundColor({ color: "#000000" });
   // Badge is always black, so use the dark-chrome accent for its text.
   browser.action.setBadgeTextColor({
-    color: Colors.css(Colors.accentRgb({ ...state, dark: true }, { ...settings, appearance: "dark" })),
+    color: Colors.css(Colors.accentRgb({ ...drawn(state), dark: true }, { ...settings, appearance: "dark" })),
   });
   browser.action.setTitle({ title: describe(state) });
 }
@@ -99,6 +99,7 @@ function showPlaceholder(mark, title) {
 // when a repaint is needed.
 //   themeKey: Colors.themeKey(...) | "reset"
 //   viewKey:  JSON of the last state shown on the toolbar button
+//   minutes:  the time left the colours were last made for (see drawn)
 let painted = { themeKey: null, viewKey: null };
 let notified = {}; // threshold -> timestamp, for full-screen notifications
 
@@ -158,6 +159,16 @@ function shown(state) {
   return { ...state, dark: resolvedDark() };
 }
 
+// The state the colours are made for. The time left has a part in them, and an
+// estimate moves a little with every message: a new one within a few minutes
+// of the one on screen changes nothing, so it costs no repaint.
+const STEADY_MINUTES = 4;
+function drawn(state) {
+  const { minutes } = painted, mins = state.minutes_remaining;
+  const steady = Number.isInteger(minutes) && Number.isInteger(mins) && Math.abs(minutes - mins) <= STEADY_MINUTES;
+  return { ...shown(state), minutes_remaining: steady ? minutes : mins };
+}
+
 // Right-to-left Firefox (Arabic, Hebrew, Persian...) lays its tabs out from
 // the right, so the gauge fills from the right too.
 const RTL = browser.i18n.getMessage("@@bidi_dir") === "rtl";
@@ -180,7 +191,7 @@ async function paintTheme(view, opts) {
   ownUpdatesTimer = setTimeout(() => (ownUpdates = 0), 2000); // some calls produce no event
   try {
     if (view.kind === "battery") {
-      const { theme } = Colors.buildTheme(shown(view.state), paintSettings(), { ...opts, rtl: RTL });
+      const { theme } = Colors.buildTheme(drawn(view.state), paintSettings(), { ...opts, rtl: RTL });
       requestedFrames = [theme.colors.frame, ...requestedFrames.filter((f) => f !== theme.colors.frame)].slice(0, 4);
       await browser.theme.update(theme);
       if (seq !== paintSeq) return; // a newer paint has started; it sets these
@@ -358,11 +369,12 @@ function render(view) {
 
   if (view.kind === "battery") {
     const { state } = view;
+    painted.minutes = drawn(state).minutes_remaining;
     // Paused: the button and popup keep showing the reading, but the browser
     // theme is handed back to the user.
     if (settings.enabled) {
       const ps = paintSettings();
-      setTheme(Colors.themeKey(shown(state), ps), view);
+      setTheme(Colors.themeKey(drawn(state), ps), view);
       const drained =
         previous && previous.kind === "battery" && !state.on_ac && !previous.state.on_ac &&
         Colors.crossesPulse(previous.state.percentage, state.percentage);

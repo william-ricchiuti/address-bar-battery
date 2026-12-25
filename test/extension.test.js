@@ -484,3 +484,17 @@ test("setup page: Check again says what it found", async () => {
   await ff.settle();
   assert.strictEqual(setup.$("done").hidden, false, "turns to Connected by itself");
 });
+
+test("an estimate that wobbles by a few minutes repaints nothing; a real change does", async () => {
+  const ff = await running(reading(80, { minutes_remaining: 60 }));
+  await ff.advance(10000);
+  const before = ff.paints.length;
+  for (const m of [61, 60, 58, 63, 57, 62]) { ff.ports[0].say(reading(80, { minutes_remaining: m })); await ff.settle(); }
+  assert.strictEqual(ff.paints.length, before);
+  assert.match(ff.button.title, /1h 02m left/, "the words follow every reading");
+  assert.strictEqual(ff.storage.session.view.state.minutes_remaining, 62);
+  ff.ports[0].say(reading(80, { minutes_remaining: 45 }));
+  await ff.settle();
+  assert.strictEqual(ff.paints.length, before + 1);
+  assert.deepStrictEqual(ff.theme.colors, themeFor(reading(80, { minutes_remaining: 45 }), settings()));
+});
