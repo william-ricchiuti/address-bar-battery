@@ -133,10 +133,11 @@ read_state() {
         case "$type" in
             Mains|USB*)
                 # 0 offline, 1 online, 2 online with an adjustable voltage.
-                # A laptop can list several; one that is online is enough.
+                # A laptop can list several; one that is online is enough. An
+                # empty USB port says nothing about the charger being out.
                 read_file "$d/online"
                 if is_uint "$REPLY"; then
-                    charger_known=true
+                    [ "$type" = Mains ] && charger_known=true
                     [ "$REPLY" != 0 ] && on_ac=true
                 fi
                 ;;

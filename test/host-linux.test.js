@@ -406,3 +406,9 @@ test("both helpers: the heartbeat goes on when the clock is set back", () => {
       [false, true, true, true, false], system);
   }
 });
+
+test("an empty USB port does not mean the charger is out", () => {
+  const usb = { type: "USB", online: 0 };
+  assert.strictEqual(stateFor({ BAT0: battery({ capacity: 80, status: "Not charging" }), usb }).on_ac, true);
+  assert.strictEqual(stateFor({ BAT0: battery({ capacity: 100, status: "Full" }), usb }).charged, true);
+});
