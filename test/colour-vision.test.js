@@ -53,3 +53,11 @@ test("urgency is never colour alone: the tinted area grows as the battery drops,
     assert.ok(distance(low.toolbar, neutral) > distance(B.toolbar, neutral) + 0.02, `${palette} ${style} dark=${dark}`);
   }
 });
+
+test("Address bar style: the painted field itself looks different at full and at 10%, also to red-green blind users", () => {
+  for (const palette of ["classic", "cvd"]) for (const [name, m] of Object.entries(M)) for (const dark of [true, false]) {
+    const field = (p) => simulate(C.buildTheme(state(p, "battery", dark), { palette, style: "tank" }).raw.toolbar_field, m);
+    const d = distance(field(100), field(10));
+    assert.ok(d >= 0.06, `${palette}, ${name}, ${dark ? "dark" : "light"}: ${d.toFixed(3)}`);
+  }
+});

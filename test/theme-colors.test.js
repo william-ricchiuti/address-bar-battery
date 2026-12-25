@@ -457,3 +457,13 @@ test("Address bar style: the chosen suggestion in the address dropdown stands ou
       assert.ok(ratio >= 1.25, `${palette}/${dark ? "dark" : "light"}/x${intensity} ${p}% ${kind}: ${ratio.toFixed(2)}`);
     }
 });
+
+test("Address bar style: the field stands out more at 10% than at 20%", () => {
+  for (const palette of Object.keys(C.PALETTES)) for (const dark of [true, false]) {
+    const apart = (p) => {
+      const { raw } = C.buildTheme(state(p, "battery", dark), { style: "tank", palette });
+      return distance(raw.toolbar_field, raw.toolbar);
+    };
+    assert.ok(apart(10) > apart(20), `${palette}/${dark ? "dark" : "light"}: ${apart(10).toFixed(3)} at 10%, ${apart(20).toFixed(3)} at 20%`);
+  }
+});

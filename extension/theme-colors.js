@@ -589,11 +589,13 @@
 
     // The field's tint grows with urgency, not with the level: the toolbar
     // around it warms as the battery drains, so a tint that shrank with the
-    // level would make the field vanish exactly when it matters. "Subtle"
+    // level would make the field vanish exactly when it matters. Squared, so
+    // that it is still growing between 20% and 10%: red is darker than orange,
+    // and with an even tint 10% would stand out less than 20%. "Subtle"
     // weakens it less than the rest, because the field is this style's gauge.
     const fieldK = k < 1 ? Math.sqrt(k) : k;
     const fieldSurface = tank
-      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * fieldK)), B.text)
+      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.42 * u * u) * fieldK)), B.text)
       : { bg: B.field, text: B.text };
     // The address dropdown has the focused field's colour, so in this style the
     // chosen suggestion has to stand out from that, not from a neutral popup.
