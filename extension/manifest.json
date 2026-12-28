@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Address Bar Battery",
     "version": "2.0.0",
-    "description": "Your address bar becomes your battery gauge: it tints green, amber, orange or blue with your charge, exact percentage on the toolbar button. Needs a small helper script.",
+    "description": "Your address bar changes colour with your battery: green, amber, orange, then red; blue while charging. The exact percentage is on the button. Needs a small helper script.",
     "permissions": [
         "theme",
         "nativeMessaging",

@@ -3,7 +3,7 @@
 People install the helper from a release tag, and `install.sh` checks each file against checksums it carries. So the tag, the links and the checksums have to move together.
 
 1. Set the new version in `extension/manifest.json`.
-2. Set `REF` in `install.sh` to `v` plus that version, and change the same tag in the install links in `extension/setup-help.js`, `README.md`, `docs/amo-listing.md` and the comments of `install.sh`. `test/release-pin.test.js` fails until they all match.
+2. Set `REF` in `install.sh` to `v` plus that version, and change the same tag in the install links in `extension/setup-help.js`, `README.md` (also in its `git clone` line and its Windows zip link, which no test checks), `docs/amo-listing.md` and the comments of `install.sh`. `test/release-pin.test.js` fails until they all match.
 3. Run `npm run pin:installer`. While the new tag does not exist yet it takes the checksums from the files in `host/`; once it exists, from the files at that tag.
 4. Add the changes to `CHANGELOG.md` and to the version notes in `docs/amo-listing.md`.
 5. If colours changed, run `npm run states` and take the store screenshots again: `node tools/shoot.js docs/screenshots/2.0 store-1-healthy-dark …`.

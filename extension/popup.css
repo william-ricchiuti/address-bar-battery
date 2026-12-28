@@ -59,9 +59,13 @@ main { padding: 16px; display: grid; gap: 16px; }
 #notice a { display: inline-block; margin-top: 10px; color: var(--text); font-weight: 600; }
 #notice button { display: block; margin-top: 12px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 #notice button:hover { border-color: var(--accent); }
+#notice button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
 /* --- Settings ----------------------------------------------------------- */
-form { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+#options { padding-top: 14px; border-top: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; }
+summary:not([hidden]) + form { padding-top: 12px; }
+form { display: grid; gap: 12px; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 12px; }
 
@@ -69,7 +73,7 @@ legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 12px; }
 .segmented label { flex: 1; position: relative; }
 .segmented input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .segmented span { display: block; padding: 5px 6px; border-radius: 5px; text-align: center; white-space: nowrap; }
-.segmented input:checked + span { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.segmented input:checked + span { background: var(--selected, var(--accent)); color: var(--on-accent); font-weight: 600; }
 .segmented input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
 
 .slider { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
@@ -81,3 +85,12 @@ legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
 
 .hint { margin: 6px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+
+/* High Contrast (Windows) replaces backgrounds, which would hide what is
+   selected and how full the battery is: draw those in the system's colours. */
+@media (forced-colors: active) {
+  .segmented input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .segmented input:focus-visible + span,
+  input:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
+  .fill { forced-color-adjust: none; background: Highlight; }
+}

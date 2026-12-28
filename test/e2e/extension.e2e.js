@@ -482,18 +482,19 @@ test("light/dark follows the OS at once, even when the helper cannot tell", { sk
     await b.waitForTheme((t) => t.frame === dark, "dark from the OS setting");
     // Firefox 157+ tells the extension about the switch at once. Firefox 140
     // does not, so there it shows with the next message from the helper.
+    // (More than 150 minutes left: below that the time has a say in the colour.)
     const immediate = require("./harness.js").firefoxVersion().major >= 157;
     await b.setPref("ui.systemUsesDarkTheme", 0);
     if (!immediate) {
       await sleep(500);
-      b.setState({ percentage: 70, dark: null, minutes_remaining: 111 });
+      b.setState({ percentage: 70, dark: null, minutes_remaining: 311 });
     }
     const t = await b.waitForTheme((t) => t.frame === light, "light after the OS switched", 4000);
     assert.deepStrictEqual(t.gauge, { level: 70, variant: "l" });
     await b.setPref("ui.systemUsesDarkTheme", 1);
     if (!immediate) {
       await sleep(500);
-      b.setState({ percentage: 70, dark: null, minutes_remaining: 110 });
+      b.setState({ percentage: 70, dark: null, minutes_remaining: 310 });
     }
     await b.waitForTheme((t) => t.frame === dark, "dark again", 4000);
     // The popup draws the same appearance.

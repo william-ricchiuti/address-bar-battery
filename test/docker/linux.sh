@@ -27,6 +27,10 @@ exec docker run --rm -v "$root":/repo:ro -e FLAVOUR="$flavour" debian:trixie bas
     # Work on a copy so the tests cannot touch the mounted repository.
     cp -r /repo /work && cd /work
     useradd -m tester && chown -R tester /work
-    su tester -c "FIREFOX_BIN=$FIREFOX_BIN node --test test/*.test.js 2>&1 | grep -E \"^not ok|^# (tests|pass|fail|skipped)\""
-    su tester -c "FIREFOX_BIN=$FIREFOX_BIN node --test --test-concurrency=1 test/e2e/*.e2e.js 2>&1 | grep -E \"^not ok|^  error:|SKIP|^# (tests|pass|fail|skipped)\" | cut -c1-400"
+    # pipefail: the exit code is that of the tests, not of the grep after them.
+    # Both suites run even if the first one fails.
+    failed=0
+    su tester -s /bin/bash -c "set -o pipefail; FIREFOX_BIN=$FIREFOX_BIN node --test --test-reporter=tap test/*.test.js 2>&1 | grep -E \"^not ok|^# (tests|pass|fail|skipped)\"" || failed=1
+    su tester -s /bin/bash -c "set -o pipefail; FIREFOX_BIN=$FIREFOX_BIN node --test --test-reporter=tap --test-concurrency=1 test/e2e/*.e2e.js 2>&1 | grep -E \"^not ok|^  error:|SKIP|^# (tests|pass|fail|skipped)\" | cut -c1-400" || failed=1
+    exit "$failed"
 '

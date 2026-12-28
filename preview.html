@@ -18,6 +18,8 @@
   .strip { display: flex; gap: 2px; padding: 5px 6px 0; align-items: flex-end; }
   .tab { padding: 6px 12px; border-radius: 6px 6px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
   .tab.sel { border-top: 2px solid; padding-top: 4px; }
+  /* Firefox draws the titles of inactive tabs at about 60% strength. */
+  .tab:not(.sel) span { opacity: 0.6; }
   .bar { display: flex; gap: 8px; padding: 6px 8px; align-items: center; border-top: 1px solid; border-bottom: 2px solid; }
   .field { flex: 1; padding: 4px 10px; border-radius: 6px; border: 1px solid; }
   .ntp { padding: 8px; display: flex; gap: 8px; }
@@ -48,7 +50,9 @@
     ["100% on battery", 100, "battery"], ["80%", 80, "battery"], ["60%", 60, "battery"],
     ["50%", 50, "battery"], ["40%", 40, "battery"], ["30%", 30, "battery"],
     ["20%", 20, "battery"], ["10%", 10, "battery"], ["5%", 5, "battery"],
-    ["Charging (any level)", 40, "charging"], ["Plugged in, full or held", 80, "ac"],
+    ["80%, 25 minutes left", 80, "battery", 25],
+    ["Charging, 40% (blue from 30% up)", 40, "charging"], ["Charging, 15%", 15, "charging"],
+    ["Plugged in, full or held", 80, "ac"],
   ];
 
   function chrome(label, state, settings) {
@@ -66,10 +70,10 @@
     el.className = "chrome";
     el.innerHTML = `
       <div class="strip" style="background:${strip}">
-        <div class="tab" style="color:${c.tab_background_text}">Inbox</div>
+        <div class="tab" style="color:${c.tab_background_text}"><span>Inbox</span></div>
         <div class="tab sel" style="background:${c.tab_selected};color:${c.tab_text};border-color:${c.tab_line}">Active tab</div>
-        <div class="tab" style="color:${c.tab_background_text}">Docs</div>
-        <div class="tab" style="color:${c.tab_background_text}">News</div>
+        <div class="tab" style="color:${c.tab_background_text}"><span>Docs</span></div>
+        <div class="tab" style="color:${c.tab_background_text}"><span>News</span></div>
       </div>
       <div class="bar" style="background:${c.toolbar};color:${c.toolbar_text};border-color:${c.toolbar_bottom_separator}">
         <div class="dot" style="background:${c.icons}"></div>
@@ -94,9 +98,9 @@
     document.getElementById("intensityValue").textContent = settings.intensity;
     const grid = document.getElementById("grid");
     grid.textContent = "";
-    for (const [label, percentage, kind] of ROWS) {
+    for (const [label, percentage, kind, minutes = null] of ROWS) {
       for (const dark of [true, false]) {
-        const state = { has_battery: true, percentage, on_ac: kind !== "battery", charging: kind === "charging", dark };
+        const state = { has_battery: true, percentage, on_ac: kind !== "battery", charging: kind === "charging", minutes_remaining: minutes, dark };
         grid.append(chrome(label, state, settings));
       }
     }

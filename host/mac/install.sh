@@ -15,6 +15,13 @@
 set -e
 umask 022
 
+# With sudo, HOME can be root's or files end up owned by root: the wrong place
+# or the wrong owner either way.
+if [ "$(id -u)" = 0 ] && [ "${SUDO_USER:-root}" != root ]; then
+    echo "Please run this without sudo. The helper is installed for your own user only." >&2
+    exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST_DIR="$HOME/Library/Application Support/Mozilla/NativeMessagingHosts"
 NAME="com.williamricchiuti.batterytheme"
@@ -28,6 +35,14 @@ MANIFEST_MARK="\"name\": \"$NAME\""
 ours_or_absent() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     [ -f "$1" ] && [ ! -L "$1" ] && grep -qiF "$2" "$1"
+}
+
+# require_ours <file> <marker>: stops the install when someone else's file is there.
+require_ours() {
+    ours_or_absent "$1" "$2" && return 0
+    echo "Not installing: $1 already exists and was not installed by Address Bar Battery" >&2
+    echo "(or it is a link). Move it away and run this again." >&2
+    exit 1
 }
 
 # put_file <source file, or - for stdin> <destination> <mode>
@@ -73,13 +88,8 @@ self_check() {
 echo "Installing Address Bar Battery native messaging host..."
 
 mkdir -p "$DEST_DIR"
-for f in "$HELPER:$HELPER_MARK" "$MANIFEST_DEST:$MANIFEST_MARK"; do
-    if ! ours_or_absent "${f%%:*}" "${f#*:}"; then
-        echo "Not installing: ${f%%:*} already exists and was not installed by Address Bar Battery" >&2
-        echo "(or it is a link). Move it away and run this again." >&2
-        exit 1
-    fi
-done
+require_ours "$HELPER" "$HELPER_MARK"
+require_ours "$MANIFEST_DEST" "$MANIFEST_MARK"
 
 put_file "$SCRIPT_DIR/battery-host.sh" "$HELPER" 755
 

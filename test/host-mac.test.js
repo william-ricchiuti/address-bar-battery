@@ -187,3 +187,28 @@ test("an unchanged state is re-sent on the heartbeat, with hb", async (t) => {
   assert.ok(m.every((x) => x.hb === 2 && x.percentage === 55));
   await within(s.exited, 3000);
 });
+
+test("Low Power Mode on Macs that list one powermode setting: 1 is low, 2 is high", () => {
+  const lowPowerWith = (settings) => {
+    const dir = fakeDir(line("50%; discharging; 2:00 remaining present: true"));
+    fs.writeFileSync(path.join(dir, "settings"), settings);
+    return JSON.parse(spawnSync("/bin/bash", [HOST, "--json"], { env: env(dir), encoding: "utf8" }).stdout).low_power;
+  };
+  assert.strictEqual(lowPowerWith("Currently in use:\n standby              1\n powermode            1\n sleep                1\n"), true);
+  assert.strictEqual(lowPowerWith(" powermode            2\n"), false);
+  assert.strictEqual(lowPowerWith(" powermode            0\n"), false);
+  assert.strictEqual(lowPowerWith(" highpowermode        1\n lowpowermode         0\n"), false);
+});
+
+test("when pmset's event log dies, the helper polls on the heartbeat without a busy loop", async (t) => {
+  const dir = fakeDir(line("55%; discharging; 2:00 remaining present: true"));
+  fs.writeFileSync(path.join(dir, "pslog-dies"), "");
+  const s = stream(t, dir, { BATTERY_THEME_HEARTBEAT: "1" });
+  await wait(800);
+  fs.writeFileSync(path.join(dir, "batt"), line("54%; discharging; 1:58 remaining present: true"));
+  await wait(3500);
+  assert.strictEqual(s.messages().at(-1).percentage, 54, "a change is still noticed");
+  const reads = fs.readFileSync(path.join(dir, "pmset.log"), "utf8").split("\n").filter((l) => l === "-g batt").length;
+  assert.ok(reads >= 3 && reads <= 8, `about one read a second, not ${reads}`);
+  assert.strictEqual(s.child.exitCode, null, "still running");
+});

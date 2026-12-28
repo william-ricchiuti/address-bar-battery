@@ -1,5 +1,5 @@
 :root {
-  --bg: #f6f6f8; --text: #15141a; --muted: #55555f; --line: #c9c9d2; --field: #ffffff; --accent: #1f8a4c; --on-accent: #ffffff;
+  --bg: #f6f6f8; --text: #15141a; --muted: #55555f; --line: #c9c9d2; --field: #ffffff; --accent: #1b7a43; --on-accent: #ffffff;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -39,3 +39,13 @@ details ul { padding-left: 20px; font: 13px/1.6 ui-monospace, Menlo, Consolas, m
 .bar .field { flex: 1; height: 26px; border-radius: 13px; border: 1.5px solid; display: flex; align-items: center; padding: 0 12px; font-size: 13px; }
 .bar .badge { min-width: 30px; padding: 1px 6px; border-radius: 6px; background: #000; font: 700 12px/1.5 system-ui, sans-serif; text-align: center; }
 .bar .label { width: 128px; font-size: 13px; }
+#consent { margin-bottom: 24px; }
+#after { margin: 8px 0 0; font-size: 14px; }
+#tips { margin: 12px 0 0; padding-left: 20px; }
+.afterDemo { margin-top: 12px; }
+#doneTitle:focus { outline: none; } /* focused by script only, so it is read out */
+/* High Contrast: the demo is a picture of colours, so keep them. */
+@media (forced-colors: active) {
+  .bar { forced-color-adjust: none; }
+  button:focus-visible, a:focus-visible { outline-color: Highlight; }
+}

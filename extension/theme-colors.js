@@ -263,7 +263,9 @@
   // 0 while healthy, rising smoothly to 1 at <= 10% on battery. A low
   // battery remains urgent on AC or while charging, because a weak charger,
   // charge limit, or net drain can still leave the user in trouble. Short
-  // time remaining and Low Power Mode raise urgency earlier.
+  // time remaining and Low Power Mode raise urgency earlier. The time part
+  // is a ramp (from 100 minutes left to 30), not steps: an estimate moves up
+  // and down by a minute all the time, and a step would flicker with it.
   function urgency(state, rawSettings) {
     if (state.charged) return 0;
     const kind = powerKind(state);
@@ -271,8 +273,7 @@
       ? smoothstep((50 - state.percentage) / 40)
       : 0.85 * smoothstep((30 - state.percentage) / 20);
     if (kind === "battery" && typeof state.minutes_remaining === "number") {
-      if (state.minutes_remaining <= 30) u = Math.max(u, 0.85);
-      else if (state.minutes_remaining <= 60) u = Math.max(u, 0.65);
+      u = Math.max(u, 0.85 * smoothstep((100 - state.minutes_remaining) / 70));
     }
     if (state.low_power && kind === "battery") u = Math.min(1, u + 0.15);
     return u;
@@ -284,10 +285,21 @@
       const hi = stops[i - 1], lo = stops[i];
       if (p >= lo[0]) {
         const t = (hi[0] - p) / (hi[0] - lo[0]);
-        return [1, 2, 3].map((k) => hi[k] + (lo[k] - hi[k]) * t);
+        return hi.slice(1).map((v, k) => v + (lo[k + 1] - v) * t);
       }
     }
     return stops[stops.length - 1].slice(1);
+  }
+
+  // The level the colour is picked for. With little time left on battery it is
+  // lower than the real one, so 80% with 25 minutes to go looks like the
+  // warning it is, not like a full battery. [minutes left, highest level]:
+  // half an hour is orange, an hour amber, and from 2.5 hours it has no say.
+  // Numbers, bars and the gauge always use the real level.
+  const LEVEL_FOR_TIME = [[150, 100], [90, 50], [30, 20], [0, 10]];
+  function colourLevel(state) {
+    if (powerKind(state) !== "battery" || typeof state.minutes_remaining !== "number") return state.percentage;
+    return Math.min(state.percentage, interpolateStops(LEVEL_FOR_TIME, state.minutes_remaining)[0]);
   }
 
   // The vivid battery colour as [L, C, h].
@@ -299,7 +311,7 @@
     if (kind === "charging" && state.percentage >= CHARGING_BLUE_FROM) return palette.charging.slice();
     // Plugged in but not charging, or charging from low, shows the actual
     // level colour: held 80% is calm, 5% on a charger is still red.
-    return interpolateStops(palette.battery, state.percentage);
+    return interpolateStops(palette.battery, colourLevel(state));
   }
 
   // Vivid accent as sRGB. On light chrome it is darkened so thin lines and
@@ -465,7 +477,8 @@
   // Two states with the same key paint the same theme. The level is always
   // part of it, plugged in or not: a held or slowly charging battery shows
   // its level's colour, and charging turns blue at CHARGING_BLUE_FROM, which
-  // falls inside a 2% step and so gets a mark of its own.
+  // falls inside a 2% step and so gets a mark of its own. The level the
+  // colour is picked for is in it too: it can differ when time is short.
   function themeKey(state, rawSettings) {
     const settings = normalizeSettings(rawSettings);
     const kind = powerKind(state);
@@ -473,7 +486,7 @@
     const urgencyBucket = Math.round(urgency(state, settings) * 20);
     return [
       settings.palette, settings.intensity, isDark(state, settings) ? "d" : "l", kind + (blue ? "+" : ""),
-      quantize(state.percentage), gaugeShown(settings) ? "g" : "n", settings.style, urgencyBucket,
+      quantize(state.percentage), quantize(colourLevel(state)), gaugeShown(settings) ? "g" : "n", settings.style, urgencyBucket,
     ].join(":");
   }
 
@@ -547,7 +560,6 @@
     const tabSelected = tab.bg;
     const popup = B.toolbar;
     const highlight = readableSurface(mix(B.toolbar, accent, 0.3), B.text);
-    const popupHighlight = highlight.bg;
     const sidebar = mix(B.frame, accent, tSidebar);
     const ntp = mix(B.deep, accent, tNtp);
     const ntpCard = mix(dark ? B.frame : B.field, accent, tNtp * 0.6);
@@ -577,12 +589,25 @@
 
     // The field's tint grows with urgency, not with the level: the toolbar
     // around it warms as the battery drains, so a tint that shrank with the
-    // level would make the field vanish exactly when it matters. "Subtle"
+    // level would make the field vanish exactly when it matters. Squared, so
+    // that it is still growing between 20% and 10%: red is darker than orange,
+    // and with an even tint 10% would stand out less than 20%. "Subtle"
     // weakens it less than the rest, because the field is this style's gauge.
     const fieldK = k < 1 ? Math.sqrt(k) : k;
     const fieldSurface = tank
-      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.30 * u) * fieldK)), B.text)
+      ? readableSurface(mix(B.field, accent, clamp01((0.30 + 0.42 * u * u) * fieldK)), B.text)
       : { bg: B.field, text: B.text };
+    // The address dropdown has the focused field's colour, so in this style the
+    // chosen suggestion has to stand out from that, not from a neutral popup.
+    // A step toward the text does it; where the field is already so close to
+    // the text that the step is not readable, go the other way.
+    let suggestion = highlight;
+    if (tank) {
+      const { bg, text } = fieldSurface;
+      const away = relativeLuminance(text) > relativeLuminance(bg) ? [0, 0, 0] : [255, 255, 255];
+      const options = [0.18, 0.26].flatMap((t) => [text, away].map((to) => readableSurface(mix(bg, to, t), text)));
+      suggestion = options.find((o) => contrast(o.bg, bg) >= MIN_TAB_SEPARATION) || options[0];
+    }
     const raw = {
       frame,
       frame_inactive: frameInactive,
@@ -606,8 +631,8 @@
       popup,
       popup_border: B.line,
       popup_text: B.text,
-      popup_highlight: popupHighlight,
-      popup_highlight_text: highlight.text,
+      popup_highlight: suggestion.bg,
+      popup_highlight_text: suggestion.text,
       sidebar,
       sidebar_text: textOn(sidebar, B.text),
       sidebar_border: mix(B.line, accent, tLine * 0.6),
@@ -628,8 +653,10 @@
     };
     let gauge = null;
     if (gaugeOn) {
+      // Asked of the exact percentage: 29% is drawn with the 30% image, whose
+      // rail is blue for "charging", while the strip is still amber.
       gauge = { level: quantize(state.percentage), empty: B.frame };
-      theme.images = { additional_backgrounds: [gaugeFile(dark, gauge.level, !!(opts && opts.rtl), { palette: settings.palette, charging: kind === "charging" })] };
+      theme.images = { additional_backgrounds: [gaugeFile(dark, gauge.level, !!(opts && opts.rtl), { palette: settings.palette, charging: charging && state.percentage >= CHARGING_BLUE_FROM })] };
       // Keep the image on the top toolbars. Otherwise Firefox 157+ stretches
       // it over the whole window, where it shows through the vertical-tabs
       // sidebar as a stripe. Older versions ignore the property.

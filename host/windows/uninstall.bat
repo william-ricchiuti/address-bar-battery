@@ -33,6 +33,7 @@ if exist "%DEST%\battery-host.bat" goto :files_left
 if exist "%DEST%\%HOST_NAME%.json" goto :files_left
 
 echo Removed. A helper that is still running stops when Firefox closes.
+if exist "%DEST%\" echo Note: the folder "%DEST%" is still there, because it holds other files or is in use.
 goto :finish
 
 :no_localappdata

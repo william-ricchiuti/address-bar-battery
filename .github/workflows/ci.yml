@@ -48,6 +48,10 @@ jobs:
           cache: npm
       - name: Install the pinned web-ext (package-lock.json)
         run: npm ci
+      - name: PowerShell is here (without it the Windows helper tests would all skip)
+        if: runner.os == 'Linux'
+        run: |
+          command -v pwsh || { echo "::error::pwsh is missing, so the Windows helper tests would be skipped."; exit 1; }
       - name: Unit tests (helpers, colour model, installers, package promises)
         run: >-
           node --test
@@ -152,6 +156,10 @@ jobs:
           BATTERY_E2E_WINDOWS: "1"
         run: |
           export FIREFOX_BIN="C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+          if [ ! -f "$FIREFOX_BIN" ]; then # without it the test would skip and the job would pass
+            echo "::error::Firefox is not installed at $FIREFOX_BIN"
+            exit 1
+          fi
           node --test test/e2e/windows-helper.e2e.js
       - name: uninstall.bat removes everything
         shell: cmd

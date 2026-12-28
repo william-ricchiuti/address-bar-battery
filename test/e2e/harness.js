@@ -121,6 +121,8 @@ async function launch(opts = {}) {
   const headless = opts.headless !== undefined ? opts.headless : !process.env.BATTERY_E2E_HEADFUL;
   const args = ["--marionette", "-no-remote", "-profile", profile];
   if (headless) args.push("--headless");
+  // On Windows firefox.exe is a launcher that exits at once unless told to wait.
+  if (process.platform === "win32") args.push("--wait-for-browser");
   if (opts.width) args.push("--width", String(opts.width), "--height", String(opts.height || 800));
   const env = {
     ...process.env,

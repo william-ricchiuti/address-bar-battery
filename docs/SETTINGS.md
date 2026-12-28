@@ -12,7 +12,7 @@ Click the battery button in the toolbar.
 | Appearance | Follow the system's light or dark mode, or force one. |
 | Tint strength | How strongly the battery colour tints the browser. |
 | Flash when the battery drops to 20% and 10% | A one-second brighter flash. It stays off when your system asks for reduced motion. |
-| Full-screen notifications | Off by default, for when the toolbar is hidden. **Critical** warns at 10% or 30 minutes left, and again every 15 minutes. **20% + 10%** also warns at 20% or 60 minutes left. Clicking a notification stops the repeats for 30 minutes, and plugging in starts over. Firefox asks for permission when you turn this on. |
+| Low-battery notifications | Off by default. Useful when the toolbar is hidden, for example in full screen. **Critical** warns at 10% or 30 minutes left, and again every 15 minutes. **20% + 10%** also warns at 20% or 60 minutes left. Clicking a notification stops the repeats for 30 minutes, and plugging in starts over. Firefox asks for permission when you turn this on. |
 | Show percentage on the toolbar button | The number on the button. |
 | Tint Firefox with the battery colour | Turn it off to pause the colours. The button and popup keep working. |
 
@@ -20,12 +20,15 @@ Click the battery button in the toolbar.
 
 - Charging is blue from 30% up. Below that you see the colour of the actual level, so a nearly empty battery on a charger still looks urgent.
 - Plugged in but not charging also shows the actual level.
+- **Little time left** makes the colour more urgent. Between 2.5 hours and 30 minutes left it moves smoothly towards orange and red, slowly at first, and in the last 100 minutes it also gets stronger. So 40% can look orange when something is draining the battery fast. The number and the gauge still show the real level.
+- **Low Power Mode** (Battery Saver, power saver) makes the colour a little stronger. It does not change the number.
+- Time left and Low Power Mode count only while you are on battery.
 
 ## The button
 
-- **?** The helper isn't installed or isn't answering. Click it for the install command and **Try again**.
-- **-** This computer has no battery. Your own theme stays. A desktop on a UPS counts as no battery on macOS and Linux.
-- **!** The helper is too old for this version of the add-on. Run the install command again.
+- **?** The helper isn't installed or isn't answering. Click it for the install command, run it, then press **Try again**.
+- **-** This computer has no battery. There is nothing to fix, and your own theme stays. A desktop on a UPS counts as no battery on macOS and Linux.
+- **!** The helper is too old for this version of the add-on. Run the install command again, then press **Try again**.
 
 ## Your own theme
 
