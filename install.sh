@@ -6,8 +6,8 @@
 #   bash install.sh --uninstall  remove
 #
 # Without downloading anything first:
-#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.1/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.1/install.sh | bash -s -- --uninstall
 #
 # The helper is a small script Firefox starts in the background to read the
 # battery. It is installed for the current user only; no sudo needed.
@@ -19,7 +19,7 @@ set -e
 # same one the extension's setup page and the README point at, so an install
 # always gets the helper that was released with this version
 # (test/release-pin.test.js keeps them in step with the manifest version).
-REF="v2.0.0"
+REF="v2.0.1"
 BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/$REF}"
 
 # SHA-256 of every helper file this installer was released with. A download
@@ -29,12 +29,12 @@ BASE_URL="${BATTERY_THEME_BASE_URL:-https://raw.githubusercontent.com/william-ri
 # when they no longer match the files at REF.
 # BEGIN PINNED
 PINNED="
-mac/battery-host.sh f3a39d6ed5c0c1e5892ea1f14fbab37cc194d6cdb163dad08fa122cd09a26c9f
-mac/install.sh 4f985ec3776f7e3a01759aa0b822071c4857554884657c08e915def92a3d2b1c
-mac/uninstall.sh ce2ad49e79616002466cff09a581b5e9c82b63d31f2e997afa96cfa6af64acfb
-linux/battery-host.sh 8b515ece24436ca20adfd620f8de6f1eca5a90b8a6748c41323e1b8fb6aa9aa6
-linux/install.sh 0e7729a1c90ff046ac75ed7396c13abbe4a614f293580a6580f14af848b33386
-linux/uninstall.sh aa4c1056b4d608be285f164e2bd83afbf3db5a2fc3e404e73a25425f5693b138
+mac/battery-host.sh 88eb70e40909bedc04379a38d3886a920f93979d55b0604fcb26067c38f00c9d
+mac/install.sh f8a88d71de8ad3545ee99f7d841cb70d66d6b2338948e37f7b01b901c3647664
+mac/uninstall.sh 2589e030118354520743a99a5dc09564930955d94fd64ad75b813765c85068b4
+linux/battery-host.sh 78ec3c9bd02c4f67a7684a734a66c86cbe1cb6cdb9d4abbd42db1d9af2707daf
+linux/install.sh 43517532f68f630319542f729ae1b7dbd7d3731de0f01ebc3a8945d8655ceab9
+linux/uninstall.sh 73cbc5d5c83a54dbe933d443a42ffbbab88421a0bba7dc5b5bc865f0a5c46ae9
 "
 # END PINNED
 

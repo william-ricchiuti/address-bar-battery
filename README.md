@@ -30,17 +30,17 @@ Needs Firefox 140 or later.
 **2. The helper.** On macOS or Linux, in a terminal:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.1/install.sh | bash
 ```
 
 It downloads three small scripts, checks them against known checksums and installs the helper for your user only. Don't use `sudo`. To read them first, get the same release and install from it:
 
 ```bash
-git clone --branch v2.0.0 https://github.com/william-ricchiuti/address-bar-battery.git
+git clone --branch v2.0.1 https://github.com/william-ricchiuti/address-bar-battery.git
 bash address-bar-battery/install.sh
 ```
 
-On Windows, download [version 2.0.0](https://github.com/william-ricchiuti/address-bar-battery/archive/refs/tags/v2.0.0.zip), unzip it and run `host\windows\install.bat`.
+On Windows, download [version 2.0.1](https://github.com/william-ricchiuti/address-bar-battery/archive/refs/tags/v2.0.1.zip), unzip it and run `host\windows\install.bat`.
 
 **3. Back in Firefox.** The setup page notices the helper by itself, or press **Check again**.
 
@@ -67,7 +67,7 @@ To see every colour, open `preview.html` from a downloaded copy of this reposito
 3. Remove the helper:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.0/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/william-ricchiuti/address-bar-battery/v2.0.1/install.sh | bash -s -- --uninstall
 ```
 
 On Windows, run `host\windows\uninstall.bat` from the download.
